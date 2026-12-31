@@ -337,6 +337,8 @@ Mở **Cost** bằng biểu tượng đồ thị, hoặc chạy `idev cost`. iDe
 
 **Where to use less** chỉ ra chỗ dùng mà không được thêm gì: phiên kéo quá dài, phiên mở lại sau khi cache hết hạn, tệp quy tắc quá nặng. Các con số là mức cao nhất có thể và chồng lên nhau, nên đừng cộng lại.
 
+**What sessions open with** (Phiên mới nạp sẵn những gì) hiện ra khi bạn chọn một dự án. Claude Code nạp tên và mô tả của mọi skill, plugin, MCP server vào từng phiên, rồi đọc lại ở mỗi bước. Danh sách cho biết mỗi món nặng bao nhiêu và được dùng ở đây lần cuối khi nào. **Turn Off What Is Not Used** tắt những món không ai dùng trong dự án này suốt 30 ngày, hoặc bạn bỏ tích từng món. iDev ghi vào `.claude/settings.local.json` của dự án, tệp này không vào Git: dự án khác vẫn còn đủ, và không có gì bị gỡ. Skill đã tắt vẫn chạy khi bạn gõ `/` và tên của nó; plugin hay MCP server đã tắt thì không dùng được ở đây cho đến khi bạn tích lại. Với connector bị tắt kiểu này, Claude Code ghi "blocked by enterprise policy"; đó chỉ là cấu hình này, không phải ai chặn bạn. Đồ đi kèm Claude Code và đồ của chính dự án có trong danh sách nhưng iDev không đề nghị tắt. Mức giảm thường là vài phần trăm. Chưa áp dụng cho Antigravity.
+
 Mỗi máy tự đọc lịch sử của nó. Chỉ con số và tên phiên được dùng, không có gì rời khỏi máy bạn.
 
 ## Kiểm tra bảo mật và vận hành
@@ -379,6 +381,7 @@ Máy Mac dùng làm host phải có người đăng nhập sẵn, khoá màn hì
 | `idev task`, `show`, `diff`, `review`, `reply`, `check`, `merge`, `drop` | Task chạy ngầm |
 | `idev models my-app` | Model bắt đầu mỗi loại việc, và chi phí các việc |
 | `idev plan my-app` | Trạng thái từng mục plan. `prove` chạy lệnh kiểm, `challenge` nhờ AI bác thử |
+| `idev extras my-app` | Skill, plugin và MCP server mà phiên Claude Code ở đó nạp sẵn, món nào không dùng. `off unused`, `off TÊN`, `on TÊN` để đổi cho riêng dự án này |
 | `idev usage`, `cost`, `audit` | Tài nguyên, chi phí, bảo mật |
 | `idev setup`, `deploy`, `doctor` | Cài, cập nhật, tìm chỗ hỏng |
 

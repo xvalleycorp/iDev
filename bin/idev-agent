@@ -31,6 +31,7 @@ import idev_built as built  # noqa: E402
 import idev_deliver as deliver  # noqa: E402
 import idev_loophole as loop  # noqa: E402
 import idev_plan as plans  # noqa: E402
+import idev_extras as extras  # noqa: E402
 import idev_route as route  # noqa: E402
 import idev_sweep as sweeps  # noqa: E402
 
@@ -2487,7 +2488,7 @@ def main():
     if len(sys.argv) in (3, 4) and sys.argv[1] == "_install":
         return install(*sys.argv[2:])
     ap = argparse.ArgumentParser(prog="idev-agent")
-    ap.add_argument("cmd", choices=["ask", "task", "review", "reply", "tasks", "show", "diff", "stop", "check", "risk", "drill", "merge", "drop", "status", "shell", "plan", "models"])
+    ap.add_argument("cmd", choices=["ask", "task", "review", "reply", "tasks", "show", "diff", "stop", "check", "risk", "drill", "merge", "drop", "status", "shell", "plan", "models", "extras"])
     ap.add_argument("project")
     ap.add_argument("rest", nargs="*")
     ap.add_argument("--model", default="")
@@ -2526,6 +2527,13 @@ def main():
         try:
             return print(route.change(BASE, str(project), a.rest, a.all) if a.rest else route.table(BASE, str(project)))
         except route.Wrong as e:
+            die(str(e))
+    if a.cmd == "extras":
+        if a.rest and os.environ.get("IDEV_IN_TASK"):
+            die("a running task may not change what sessions load")
+        try:
+            return print(extras.change(project, a.rest) if a.rest else json.dumps(extras.survey(project), ensure_ascii=False) if a.json else extras.table(project))
+        except extras.Wrong as e:
             die(str(e))
     if a.cmd == "drill":
         return drill(project, *a.rest[:2])

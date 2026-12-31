@@ -337,6 +337,8 @@ Open **Cost** with the chart icon, or run `idev cost`. iDev counts in the unit y
 
 **Where to use less** points at use that brought nothing: sessions that grew too long, sessions picked up after the cache expired, heavy rule files. The amounts are upper estimates and overlap, so do not add them up.
 
+**What sessions open with** shows up when you pick a project. Claude Code loads the names and descriptions of every skill, plugin and MCP server into each session, and reads them again at every step. The list shows how much each one takes and when it was last used here. **Turn Off What Is Not Used** switches off what nobody used in this project for 30 days, or untick single ones. It is written to `.claude/settings.local.json` in the project, which stays out of Git: other projects keep everything, and nothing is uninstalled. A skill that is off still starts when you type `/` and its name; a plugin or MCP server that is off is gone here until you tick it again. Claude Code calls a connector that is off this way "blocked by enterprise policy"; that is only this setting. What comes with Claude Code or belongs to the project is listed but never proposed. Expect a few percent, not half. Antigravity is not covered.
+
 Every host reads its own history. Only numbers and session titles are used, and nothing leaves your machines.
 
 ## Security and operations check
@@ -379,6 +381,7 @@ A Mac used as a host must have someone signed in; a locked screen is fine. It sh
 | `idev task`, `show`, `diff`, `review`, `reply`, `check`, `merge`, `drop` | Background tasks |
 | `idev models my-app` | Which model starts each kind of work, and what jobs have cost |
 | `idev plan my-app` | State of every plan item. `prove` runs the checks, `challenge` has an AI refute them |
+| `idev extras my-app` | Skills, plugins and MCP servers its Claude Code sessions load, and which are not used. `off unused`, `off NAME`, `on NAME` change it for this project |
 | `idev usage`, `cost`, `audit` | Resources, costs, security |
 | `idev setup`, `deploy`, `doctor` | Install, update, find problems |
 

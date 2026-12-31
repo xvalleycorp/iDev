@@ -12,6 +12,7 @@ const nice = d => new Date(d + 'T12:00').toLocaleDateString(L10N.locale(), { wee
 const [HOST, NAME, DAY, AGENT, MODEL, SIDE, CALLS, LOAD, READ, OUT, FIND, COST, CLOAD, CREAD, PAY, PCT] = Array(16).keys()
 
 let C = null, scope = '', days = 0, booked = new Set(), all = new Set()
+const loads = new Map(), flipping = new Set() // dự án -> những gì phiên của nó nạp sẵn; dự án đang chờ tắt hay bật
 const busy = el('div', 'busy'), oops = el('div', 'oops'), main = el('main')
 busy.setAttribute('role', 'status'); oops.setAttribute('role', 'alert'); busy.hidden = oops.hidden = true
 document.body.append(busy, oops, main)
@@ -89,6 +90,27 @@ function finding(f) {
     can ? button(tr('Add to Plan'), 'small', () => post('plan', { host: f.host, name: f.project, text: `Reduce AI use: ${f.say}. ${f.fix}` })) : ''))
 }
 
+const FROM = { plugin: 'Plugin', mcp: 'MCP server', user: tr('Your skills on this host'), account: tr('Your claude.ai account'), project: tr('This project'), builtin: 'Claude Code' }
+function flip(ids, on) { const [host, name] = scope.split('\n'); flipping.add(scope); post('switch', { host, name, ids, on }); draw() }
+function extras(at) {
+  if (!booked.has(scope)) return ''
+  const x = loads.get(scope), wait = flipping.has(scope), title = el('h2', '', tr('What sessions open with'))
+  if (!x) { loads.set(scope, {}); post('extras', { host: at.host, name: at.name }) }
+  if (!x?.got) return el('section', '', title, el('p', 'soft', x?.wrong || tr('Reading what the last sessions loaded…')))
+  const g = x.got, can = g.items.filter(i => i.suggest), some = all.has('extras') ? g.items : g.items.filter(i => i.suggest || i.off || i.tokens >= 500)
+  if (!g.items.length) return ''
+  const row = i => {
+    const box = el('input', ''); box.type = 'checkbox'; box.checked = !i.off; box.disabled = wait || i.off && !i.here; box.setAttribute('aria-label', tr('Load {0} in new sessions', i.name)); box.onchange = () => flip([i.id], box.checked)
+    if (i.off && !i.here) box.title = tr('Turned off in the settings of this host or in the shared settings of the project. Change it there.')
+    return [box, el('span', '', i.name.replace(/^anthropic-skills:/, '').split('@')[0], i.parts.length ? el('span', 'soft', ' ' + trn(i.parts.length, '{0} skill|{0} skills')) : ''), el('span', 'soft', FROM[i.source]), i.uses ? nice(day(i.last)) : el('span', 'soft', tr('not used')), i.tokens ? i.tokens.toLocaleString(L10N.locale()) : '?']
+  }
+  return el('section', 'extras', title, el('p', '', L10N.first([g.opens ? tr('Claude Code sessions here open with about {0} tokens before any work.', many(g.opens)) : '',
+    can.length ? tr('About {0} of them are skills, plugins and MCP servers that were not used here in {1} days: {2} of what Claude Code used in this project.', many(g.tokens), g.days, pct(g.share * 100)) : g.enough ? tr('Nothing heavy among them goes unused.') : trn(g.sessions, '{0} session in {1} days is too few to tell what is not needed.|{0} sessions in {1} days are too few to tell what is not needed.', g.days)].filter(Boolean).join(' '))),
+    x.wrong ? el('p', 'warn1', x.wrong) : '', can.length ? (b => { b.disabled = wait; return b })(button(tr('Turn Off What Is Not Used'), '', () => flip(can.map(i => i.id), false))) : '',
+    grid([tr('Load'), tr('Name'), tr('From'), tr('Last used'), { t: tr('Tokens'), num: true }], some.map(row)), some.length < g.items.length ? button(tr('Show all {0}', g.items.length), 'quiet', () => { all.add('extras'); draw() }) : '',
+    el('p', 'soft', tr('This counts for this project on this host only, from the next session on, and nothing is uninstalled. You can still start a skill that is off by typing / and its name. A plugin or MCP server that is off is not available here until you turn it on.')))
+}
+
 const grid = (heads, rows) => el('div', 'wide', el('table', '', el('thead', '', el('tr', '', ...heads.map(h => { const x = el('th', h.num ? 'num' : '', h.t ?? h); if (h.title) x.title = h.title; return x }))), el('tbody', '', ...rows.map(r => el('tr', '', ...r.map((c, n) => el('td', heads[n].num ? 'num' : '', c)))))))
 function table(name, heads, rows, key, most = 10) {
   if (!rows.length) return ''
@@ -120,10 +142,11 @@ function draw() {
   for (const r of rows) { const x = pro.get(cell(r)); if (x) x.push(r); else pro.set(cell(r), [r]) }
   main.replaceChildren(
     el('header', '', el('div', '', el('div', 'row', pick, span), el('h1', '', head(rows)), el('p', 'lead', L10N.first([k && rated() ? tr('{0} by API key', k) : '', tr('{0} tokens', many(tokens(rows))), Math.abs(more) >= 3 ? more > 300 ? tr('{0} times as much as {1}', Math.round(total / was), before) : more > 0 ? tr('{0}% more than {1}', more, before) : tr('{0}% less than {1}', -more, before) : ''].filter(Boolean).join(', ')) + '.')),
-      el('div', 'row', scope && booked.has(scope) ? button(tr('Have an AI Find the Causes'), 'main', () => post('ask', { host: here.host, name: here.name })) : '', button(tr('Refresh'), '', () => post('refresh')))),
+      el('div', 'row', scope && booked.has(scope) ? button(tr('Have an AI Find the Causes'), 'main', () => post('ask', { host: here.host, name: here.name })) : '', button(tr('Refresh'), '', () => { loads.clear(); post('refresh') }))),
     limits(),
     ...(used.length ? [ways(rows), chart(rows), parts(rows),
       list(tr('Where to use less'), tr('Used without getting more for it. Each is an upper estimate, and they overlap, so do not add them up.{0}', room), waste, 'waste'),
+      scope ? extras(here) : '',
       list(tr('Worth weighing'), tr('Lighter ways to get the work done. Compare the quality before you switch.'), choice, 'choice'),
       finds.length ? '' : el('section', '', el('h2', '', tr('Where to use less')), el('p', 'soft', tr('Nothing stands out.'))),
       scope ? '' : table(tr('Projects'), [tr('Project'), tr('Share'), tr('Host'), PLAN, KEY, TOKENS], (() => {
@@ -148,6 +171,7 @@ function draw() {
 window.addEventListener('message', ({ data: m }) => {
   if (m.ev === 'busy') { busy.textContent = m.text; busy.hidden = !m.text; if (m.text) oops.hidden = true }
   else if (m.ev === 'oops') { oops.textContent = m.text; oops.hidden = false; if (!C) main.replaceChildren(button(tr('Try Again'), '', () => post('refresh'))) }
+  else if (m.ev === 'extras') { flipping.delete(m.key); loads.set(m.key, { got: m.got, wrong: m.wrong }); if (scope === m.key) { const at = document.scrollingElement.scrollTop; draw(); document.scrollingElement.scrollTop = at } }
   else if (m.ev === 'cost') { oops.hidden = !m.missing?.length; oops.textContent = oops.hidden ? '' : trn(m.missing.length, '{1} is not connected, so what is there is missing here. It is added once connected.|{1} are not connected, so what is there is missing here. It is added once connected.', L10N.list(m.missing)); const at = document.scrollingElement.scrollTop, same = scope === m.scope && days === m.days; C = m.cost; days = m.days; scope = m.scope; booked = new Set(m.booked); api.setState({ scope, days }); draw(); if (same) document.scrollingElement.scrollTop = at }
 })
 post('ready')

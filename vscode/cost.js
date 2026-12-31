@@ -12,7 +12,7 @@ const booked = (host, name) => o.projects().find(p => p.host === host && p.name 
 
 class Cost {
   constructor(panel, state = {}) {
-    Object.assign(this, { panel, days: state.days ?? 0, scope: state.scope || '', got: new Map() }); tab = this
+    Object.assign(this, { panel, days: state.days ?? 0, scope: state.scope || '', got: new Map(), loads: new Map() }); tab = this
     const w = panel.webview, media = vscode.Uri.joinPath(ctx.extensionUri, 'media')
     panel.iconPath = vscode.Uri.joinPath(media, 'icon.png')
     words.page(panel, media, { css: ['plan.css', 'cost.css'], js: ['cost.js'], name: () => { panel.title = tr('Cost') } })
@@ -33,12 +33,24 @@ class Cost {
   }
   show(days) { this.post({ ev: 'cost', cost: this.got.get(days), days, missing: o.missing(this.got.get(days).hosts), scope: this.scope, booked: o.projects().filter(p => p.booked).map(key) }) }
 
+  // Skill, plugin, MCP server mà phiên của dự án này nạp sẵn. Có `change` thì tắt hay bật trước, rồi đọc lại.
+  async extras(p, change) {
+    const k = key(p), run = (...a) => o.idev(o.at('extras', p, ...a))
+    try {
+      if (change) await run(...change)
+      if (change || !this.loads.has(k)) this.loads.set(k, JSON.parse(await run('--json')))
+      this.post({ ev: 'extras', key: k, got: this.loads.get(k) })
+    } catch (e) { this.post({ ev: 'extras', key: k, got: this.loads.get(k), wrong: /invalid choice/.test(e.message) ? tr('{0} runs an older iDev. Run idev deploy once.', p.host) : e.message }) }
+  }
+
   async take(m) {
     if (m.do === 'ready') return this.load()
-    if (m.do === 'refresh') return this.load(true)
+    if (m.do === 'refresh') { this.loads.clear(); return this.load(true) }
     if (m.do === 'days') { this.days = [0, 30, 90].includes(m.days) ? m.days : 0; return this.load() }
     if (m.do === 'scope') { this.scope = String(m.scope || ''); return }
     const p = booked(m.host, m.name); if (!p) throw new Error(tr('{0} is not a project in iDev. Add it first, under Others.', m.name))
+    if (m.do === 'extras') return this.extras(p)
+    if (m.do === 'switch') return this.extras(p, [m.on ? 'on' : 'off', ...m.ids.map(String)])
     if (m.do === 'plan') {
       const ref = await o.idev(o.at('plan', p, 'add', 'docs/plans/cost.md', m.text.trim().replace(/^-+/, '')))
       vscode.window.showInformationMessage(tr('Added to the plan of {0}, not committed.', p.name), tr('Open Plan')).then(x => x && o.plan(p, ref.trim()))

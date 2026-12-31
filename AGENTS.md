@@ -18,6 +18,7 @@ idev sh my-app                             # lasting terminal for people, not fo
 idev usage                                 # what uses memory, swap, CPU and disk on each host
 idev cost my-app week                      # share of the plan, API dollars and tokens used
 idev models my-app                         # which model starts each kind of work, and what jobs have cost
+idev extras my-app                         # skills, plugins and MCP servers its sessions load, and which are not used
 idev audit my-app                          # where a project is exposed or may lose work; reads only
 idev doctor                                # when something cannot be reached
 ```
@@ -84,7 +85,7 @@ idev check my-app $id           # bring in the project's newest commits and run 
 
 ### Only when the owner asks
 
-`idev merge` (above all `--force`), `idev drill`, `idev risk` with text, `idev plan … sweep`, `built` and other decisions on plan items, `idev audit accept`, `idev models` with a change, `git push`, opening a pull request, publishing, `idev push`, `idev project remove` or `detach`, deleting an unmerged branch or any copy of the code, changing a host's settings.
+`idev merge` (above all `--force`), `idev drill`, `idev risk` with text, `idev plan … sweep`, `built` and other decisions on plan items, `idev audit accept`, `idev models` or `idev extras` with a change, `git push`, opening a pull request, publishing, `idev push`, `idev project remove` or `detach`, deleting an unmerged branch or any copy of the code, changing a host's settings.
 
 ## When stuck
 

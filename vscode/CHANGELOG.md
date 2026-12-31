@@ -7,6 +7,7 @@ All notable changes to the **iDev** VS Code extension are documented in this fil
 ### Added
 - **Long Claude Code sessions are kept small.** Claude reads the whole session again at every step, so iDev now has it summed up shortly before 200k tokens, even in the middle of a turn. Until now Claude Code waited for about 400k with its 1M models. Click the context ring to choose another size, from 150k to 1M, for the host or for one session. The ring counts against that size. Hosts need `idev deploy` once.
 - **Continue in New Session**, in the same place: a new session with the same agent and choices, and a short summary of the old one along with your first message. No AI is asked, and the old session stays.
+- **What sessions open with**, on the Cost page of a project: the skills, plugins and MCP servers Claude Code loads into every session there, how much each takes and when it was last used. Turn off what is not used, for that project only. Nothing is uninstalled, and a skill that is off still starts when you type its name. In projects with many plugins and skills this saves a few percent. Also `idev extras PROJECT`. Hosts need `idev deploy` once.
 - When you come back to a session of 100k tokens or more after over an hour, iDev says what it takes to go on, and offers a new session. Turn it off with `idev.suggestModel`.
 
 ### Fixed
