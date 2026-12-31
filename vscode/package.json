@@ -2,7 +2,7 @@
   "name": "idev",
   "displayName": "iDev",
   "description": "One place in VS Code for every project, machine (macOS, Windows/WSL2, Linux), and AI agent: Claude Code, Antigravity, and Codex.",
-  "version": "0.10.7",
+  "version": "0.11.0",
   "publisher": "SteveVU",
   "author": {
     "name": "Steve VU",
@@ -62,26 +62,52 @@
           "type": "string",
           "default": "",
           "scope": "machine",
-          "description": "Path to the idev command. Leave empty to auto-detect (macOS Homebrew/local, Linux ~/.idev/bin/idev, or WSL2 on Windows)."
+          "description": "%set.path%"
         },
         "idev.wslDistro": {
           "type": "string",
           "default": "",
           "scope": "machine",
-          "description": "Windows only: WSL2 distribution name where idev is installed (e.g. Ubuntu). Leave empty to use the default WSL distribution."
+          "description": "%set.wslDistro%"
+        },
+        "idev.displayLanguage": {
+          "type": "string",
+          "default": "auto",
+          "enum": ["auto", "en", "vi", "zh-cn", "zh-tw", "ja", "ko", "th", "id", "es", "pt-br", "fr", "de"],
+          "enumItemLabels": ["Auto", "English", "Tiếng Việt", "简体中文", "繁體中文", "日本語", "한국어", "ไทย", "Bahasa Indonesia", "Español", "Português (Brasil)", "Français", "Deutsch"],
+          "enumDescriptions": ["%set.displayLanguage.auto%"],
+          "order": 0,
+          "scope": "machine",
+          "description": "%set.displayLanguage%"
+        },
+        "idev.language": {
+          "type": "string",
+          "default": "auto",
+          "enum": ["auto", "en", "vi", "zh-cn", "zh-tw", "ja", "ko", "th", "id", "es", "pt-br", "fr", "de"],
+          "enumItemLabels": ["Auto", "English", "Tiếng Việt", "简体中文", "繁體中文", "日本語", "한국어", "ไทย", "Bahasa Indonesia", "Español", "Português (Brasil)", "Français", "Deutsch"],
+          "enumDescriptions": ["%set.language.auto%"],
+          "order": 1,
+          "scope": "machine",
+          "description": "%set.language%"
+        },
+        "idev.suggestModel": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "description": "%set.suggestModel%"
         },
         "idev.refreshSeconds": {
           "type": "number",
           "default": 30,
           "minimum": 10,
           "scope": "machine",
-          "description": "Seconds between updates while the iDev panel is open or a task is running."
+          "description": "%set.refreshSeconds%"
         },
         "idev.forwardPorts": {
           "type": "boolean",
           "default": true,
           "scope": "machine",
-          "description": "Forward web servers started by agents or iDev terminals on a remote host to the same localhost port on this computer."
+          "description": "%set.forwardPorts%"
         }
       }
     },
@@ -98,431 +124,427 @@
       "idev": [
         {
           "id": "idev.sessions",
-          "name": "Projects",
+          "name": "%view.sessions%",
           "size": 4
         },
         {
           "id": "idev.files",
-          "name": "Files",
+          "name": "%view.files%",
           "size": 3
         },
         {
           "id": "idev.hosts",
-          "name": "Hosts",
+          "name": "%view.hosts%",
           "size": 1,
           "visibility": "collapsed"
         }
       ]
     },
-    "viewsWelcome": [
-      {
-        "view": "idev.sessions",
-        "contents": "Connecting to your hosts…\n[Check Hosts](command:idev.doctor)"
-      },
-      {
-        "view": "idev.files",
-        "contents": "Click a project above to see its files here.\n[Choose Project](command:idev.filesOf)"
-      }
-    ],
     "commands": [
       {
         "command": "idev.newSession",
-        "title": "New Session",
+        "title": "%cmd.newSession%",
         "icon": "$(add)",
         "category": "iDev"
       },
       {
         "command": "idev.newClaude",
-        "title": "New Claude Code Session",
+        "title": "%cmd.newClaude%",
         "icon": "$(comment)",
         "category": "iDev"
       },
       {
         "command": "idev.newAgy",
-        "title": "New Antigravity Session",
+        "title": "%cmd.newAgy%",
         "icon": "$(comment)",
         "category": "iDev"
       },
       {
         "command": "idev.openSession",
-        "title": "Go to Session",
+        "title": "%cmd.openSession%",
         "icon": "$(list-tree)",
         "category": "iDev"
       },
       {
         "command": "idev.earlier",
-        "title": "Earlier Sessions",
+        "title": "%cmd.earlier%",
         "icon": "$(history)",
         "category": "iDev"
       },
       {
         "command": "idev.renameSession",
-        "title": "Rename Session",
+        "title": "%cmd.renameSession%",
         "icon": "$(edit)",
         "category": "iDev"
       },
       {
         "command": "idev.star",
-        "title": "Add to Favorites",
+        "title": "%cmd.star%",
         "icon": "$(star-empty)",
         "category": "iDev"
       },
       {
         "command": "idev.unstar",
-        "title": "Remove from Favorites",
+        "title": "%cmd.unstar%",
         "icon": "$(star-full)",
         "category": "iDev"
       },
       {
         "command": "idev.stopSession",
-        "title": "Stop",
+        "title": "%cmd.stopSession%",
         "icon": "$(debug-stop)",
         "category": "iDev"
       },
       {
         "command": "idev.removeSession",
-        "title": "Remove from List",
+        "title": "%cmd.removeSession%",
         "icon": "$(close)",
         "category": "iDev"
       },
       {
         "command": "idev.browse",
-        "title": "Open in Browser",
+        "title": "%cmd.browse%",
         "icon": "$(globe)",
         "category": "iDev"
       },
       {
         "command": "idev.refresh",
-        "title": "Refresh",
+        "title": "%cmd.refresh%",
         "icon": "$(refresh)",
         "category": "iDev"
       },
       {
         "command": "idev.openAll",
-        "title": "Open All Projects in One Window",
+        "title": "%cmd.openAll%",
         "icon": "$(multiple-windows)",
         "category": "iDev"
       },
       {
         "command": "idev.switch",
-        "title": "Switch Project in This Window",
+        "title": "%cmd.switch%",
         "icon": "$(arrow-swap)",
         "category": "iDev"
       },
       {
         "command": "idev.open",
-        "title": "Open Project in New Window",
+        "title": "%cmd.open%",
         "icon": "$(folder-opened)",
         "category": "iDev"
       },
       {
         "command": "idev.shell",
-        "title": "Open Terminal",
+        "title": "%cmd.shell%",
         "icon": "$(terminal)",
         "category": "iDev"
       },
       {
         "command": "idev.run",
-        "title": "Run Command on Host",
+        "title": "%cmd.run%",
         "icon": "$(play)",
         "category": "iDev"
       },
       {
         "command": "idev.port",
-        "title": "Forward Port to localhost",
+        "title": "%cmd.port%",
         "icon": "$(plug)",
         "category": "iDev"
       },
       {
         "command": "idev.plan",
-        "title": "Open Plan",
+        "title": "%cmd.plan%",
         "icon": "$(checklist)",
         "category": "iDev"
       },
       {
         "command": "idev.task",
-        "title": "New Task (Agent Works in Background)",
+        "title": "%cmd.task%",
         "icon": "$(add)",
         "category": "iDev"
       },
       {
         "command": "idev.ask",
-        "title": "Ask Agent (Read-only)",
+        "title": "%cmd.ask%",
         "icon": "$(comment-discussion)",
         "category": "iDev"
       },
       {
         "command": "idev.show",
-        "title": "Show Result",
+        "title": "%cmd.show%",
         "icon": "$(output)",
         "category": "iDev"
       },
       {
         "command": "idev.diff",
-        "title": "Show Diff",
+        "title": "%cmd.diff%",
         "icon": "$(diff)",
         "category": "iDev"
       },
       {
         "command": "idev.review",
-        "title": "Review with Other Agent",
+        "title": "%cmd.review%",
         "icon": "$(eye)",
         "category": "iDev"
       },
       {
         "command": "idev.reply",
-        "title": "Reply to Agent",
+        "title": "%cmd.reply%",
         "icon": "$(reply)",
         "category": "iDev"
       },
       {
         "command": "idev.stop",
-        "title": "Stop Task",
+        "title": "%cmd.stop%",
         "icon": "$(debug-stop)",
         "category": "iDev"
       },
       {
         "command": "idev.check",
-        "title": "Check Again on Newest Code",
+        "title": "%cmd.check%",
         "icon": "$(beaker)",
         "category": "iDev"
       },
       {
         "command": "idev.merge",
-        "title": "Merge Branch",
+        "title": "%cmd.merge%",
         "icon": "$(git-merge)",
         "category": "iDev"
       },
       {
         "command": "idev.drop",
-        "title": "Clean Up Task",
+        "title": "%cmd.drop%",
         "icon": "$(trash)",
         "category": "iDev"
       },
       {
+        "command": "idev.settings",
+        "title": "%cmd.settings%",
+        "icon": "$(gear)",
+        "category": "iDev"
+      },
+      {
         "command": "idev.doctor",
-        "title": "Check Hosts",
+        "title": "%cmd.doctor%",
         "icon": "$(pulse)",
         "category": "iDev"
       },
       {
         "command": "idev.addProject",
-        "title": "Add Project",
+        "title": "%cmd.addProject%",
         "icon": "$(new-folder)",
         "category": "iDev"
       },
       {
         "command": "idev.attach",
-        "title": "Add to iDev",
+        "title": "%cmd.attach%",
         "icon": "$(link)",
         "category": "iDev"
       },
       {
         "command": "idev.detach",
-        "title": "Take Out of iDev (Keep Files)",
+        "title": "%cmd.detach%",
         "icon": "$(debug-disconnect)",
         "category": "iDev"
       },
       {
         "command": "idev.renameProject",
-        "title": "Rename Project",
+        "title": "%cmd.renameProject%",
         "icon": "$(edit)",
         "category": "iDev"
       },
       {
         "command": "idev.removeProject",
-        "title": "Remove Project (Move to Trash)",
+        "title": "%cmd.removeProject%",
         "icon": "$(trash)",
         "category": "iDev"
       },
       {
         "command": "idev.signIn",
-        "title": "Sign In to Claude Code or Antigravity",
+        "title": "%cmd.signIn%",
         "icon": "$(account)",
         "category": "iDev"
       },
       {
         "command": "idev.switchAccount",
-        "title": "Switch Account (Claude Code or Antigravity)",
+        "title": "%cmd.switchAccount%",
         "icon": "$(arrow-swap)",
         "category": "iDev"
       },
       {
         "command": "idev.dashboard",
-        "title": "Overview Dashboard",
+        "title": "%cmd.dashboard%",
         "icon": "$(dashboard)",
         "category": "iDev"
       },
       {
         "command": "idev.refreshQuotas",
-        "title": "Refresh AI Quotas",
+        "title": "%cmd.refreshQuotas%",
         "icon": "$(refresh)",
         "category": "iDev"
       },
       {
         "command": "idev.signOut",
-        "title": "Sign Out of Claude Code or Antigravity",
+        "title": "%cmd.signOut%",
         "icon": "$(sign-out)",
         "category": "iDev"
       },
       {
         "command": "idev.freeMemory",
-        "title": "Free Up Memory",
+        "title": "%cmd.freeMemory%",
         "icon": "$(rocket)",
         "category": "iDev"
       },
       {
         "command": "idev.freeDisk",
-        "title": "Free Up Disk",
+        "title": "%cmd.freeDisk%",
         "icon": "$(trash)",
         "category": "iDev"
       },
       {
         "command": "idev.newGroup",
-        "title": "New Group",
+        "title": "%cmd.newGroup%",
         "icon": "$(new-folder)",
         "category": "iDev"
       },
       {
         "command": "idev.moveToGroup",
-        "title": "Move to Group…",
+        "title": "%cmd.moveToGroup%",
         "icon": "$(folder-library)",
         "category": "iDev"
       },
       {
         "command": "idev.renameGroup",
-        "title": "Rename Group",
+        "title": "%cmd.renameGroup%",
         "icon": "$(edit)",
         "category": "iDev"
       },
       {
         "command": "idev.removeGroup",
-        "title": "Remove Group (Keep Projects)",
+        "title": "%cmd.removeGroup%",
         "icon": "$(close)",
         "category": "iDev"
       },
       {
         "command": "idev.rename",
-        "title": "Rename",
+        "title": "%cmd.rename%",
         "icon": "$(edit)",
         "category": "iDev"
       },
       {
         "command": "idev.attachMany",
-        "title": "Add These Repos to iDev…",
+        "title": "%cmd.attachMany%",
         "icon": "$(add)",
         "category": "iDev"
       },
       {
         "command": "idev.filesOf",
-        "title": "Show Files of Project…",
+        "title": "%cmd.filesOf%",
         "icon": "$(folder-opened)",
         "category": "iDev"
       },
       {
         "command": "idev.goToFile",
-        "title": "Go to File…",
+        "title": "%cmd.goToFile%",
         "icon": "$(search)",
         "category": "iDev"
       },
       {
         "command": "idev.filesRefresh",
-        "title": "Refresh Files",
+        "title": "%cmd.filesRefresh%",
         "icon": "$(refresh)",
         "category": "iDev"
       },
       {
         "command": "idev.fileChanges",
-        "title": "Show Changes",
+        "title": "%cmd.fileChanges%",
         "icon": "$(diff)",
         "category": "iDev"
       },
       {
         "command": "idev.filePath",
-        "title": "Copy Path",
+        "title": "%cmd.filePath%",
         "icon": "$(copy)",
         "category": "iDev"
       },
       {
         "command": "idev.fileRelative",
-        "title": "Copy Relative Path",
+        "title": "%cmd.fileRelative%",
         "icon": "$(copy)",
         "category": "iDev"
       },
       {
         "command": "idev.fileFinder",
-        "title": "Reveal in Finder",
+        "title": "%cmd.fileFinder%",
         "icon": "$(folder)",
         "category": "iDev"
       },
       {
         "command": "idev.filesHere",
-        "title": "Show Files",
+        "title": "%cmd.filesHere%",
         "icon": "$(files)",
         "category": "iDev"
       },
       {
         "command": "idev.cost",
-        "title": "Cost",
+        "title": "%cmd.cost%",
         "icon": "$(graph)",
         "category": "iDev"
       },
       {
         "command": "idev.audit",
-        "title": "Security and Operations",
+        "title": "%cmd.audit%",
         "icon": "$(shield)",
         "category": "iDev"
       },
       {
         "command": "idev.search",
-        "title": "Search",
+        "title": "%cmd.search%",
         "icon": "$(search)",
         "category": "iDev"
       },
       {
         "command": "idev.clearSearch",
-        "title": "Show Everything Again",
+        "title": "%cmd.clearSearch%",
         "icon": "$(search-stop)",
         "category": "iDev"
       },
       {
         "command": "idev.colorRed",
-        "title": "🔴 Red",
+        "title": "%cmd.colorRed%",
         "category": "iDev"
       },
       {
         "command": "idev.colorOrange",
-        "title": "🟠 Orange",
+        "title": "%cmd.colorOrange%",
         "category": "iDev"
       },
       {
         "command": "idev.colorYellow",
-        "title": "🟡 Yellow",
+        "title": "%cmd.colorYellow%",
         "category": "iDev"
       },
       {
         "command": "idev.colorGreen",
-        "title": "🟢 Green",
+        "title": "%cmd.colorGreen%",
         "category": "iDev"
       },
       {
         "command": "idev.colorBlue",
-        "title": "🔵 Blue",
+        "title": "%cmd.colorBlue%",
         "category": "iDev"
       },
       {
         "command": "idev.colorPurple",
-        "title": "🟣 Purple",
+        "title": "%cmd.colorPurple%",
         "category": "iDev"
       },
       {
         "command": "idev.colorGray",
-        "title": "⚪ Gray",
+        "title": "%cmd.colorGray%",
         "category": "iDev"
       },
       {
         "command": "idev.colorNone",
-        "title": "No Color",
+        "title": "%cmd.colorNone%",
         "category": "iDev"
       }
     ],
@@ -567,6 +589,11 @@
           "command": "idev.switch",
           "when": "view == idev.sessions",
           "group": "2@1"
+        },
+        {
+          "command": "idev.settings",
+          "when": "view == idev.sessions || view == idev.hosts",
+          "group": "9@1"
         },
         {
           "command": "idev.doctor",
@@ -1147,7 +1174,7 @@
     "submenus": [
       {
         "id": "idev.color",
-        "label": "Color"
+        "label": "%menu.color%"
       }
     ]
   }

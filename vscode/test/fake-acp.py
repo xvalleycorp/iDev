@@ -13,9 +13,12 @@ def turn(i, p):
     end = time.time() + (3 if "slow" in t else 0.05)
     while time.time() < end and not stop.is_set(): time.sleep(0.02)
     was = stop.is_set(); stop.clear(); put(method="session/update", params={"sessionId": p["sessionId"], "update": {"sessionUpdate": "usage_update", "used": 84000, "size": 200000}}); put(id=i, result={"stopReason": "cancelled" if was else "end_turn"})
+    if takes and "đoán" in t: time.sleep(0.1); guess(p["sessionId"], "Ừ,\n sửa đi", "câu thứ hai")
+guess = lambda s, *t: put(method="session/update", params={"sessionId": s, "update": {"sessionUpdate": "prompt_suggestions_update", "suggestions": [{"prompt": [{"type": "text", "text": x}]} for x in t]}})
+takes = False
 for l in sys.stdin:
     d = json.loads(l); m, i, p = d.get("method"), d.get("id"), d.get("params") or {}
-    if m == "initialize": put(id=i, result={"agentCapabilities": {}, **({"_meta": {"steering": {"supported": True}}} if who == "claude" else {})})
+    if m == "initialize": takes = who == "claude" and "promptSuggestions" in (p["clientCapabilities"].get("session") or {}); put(id=i, result={"agentCapabilities": {}, **({"_meta": {"steering": {"supported": True}}} if who == "claude" else {})})
     elif m == "session/new": n += 1; put(id=i, result={"sessionId": f"s{n}", "configOptions": opts()})
     elif m == "session/prompt": threading.Thread(target=turn, args=(i, p), daemon=True).start()
     elif m == "session/set_config_option": now[p["configId"]] = p["value"]; put(id=i, result={"configOptions": opts()})

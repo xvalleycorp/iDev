@@ -244,6 +244,19 @@ def tell(project: Path, ref: str, kind: str, text: str, goal: int = 0):
     save(f, lines)
 
 
+def reword(project: Path, ref: str, old: str, new: str):
+    """Viết lại một dòng `phải đúng:`, giữ nguyên lệnh kiểm thụt dưới nó."""
+    f, lines, it = find(project, ref)
+    if old not in it["must"]:
+        raise Wrong("that condition was changed in the meantime, look again")
+    if not one(new):
+        raise Wrong("the condition is empty")
+    at = it["at"][it["must"].index(old)]
+    m = re.match(r"(\s*(?:[-*+]|\d+[.)])\s+(?:\*\*)?[^:]+:(?:\*\*)?\s*)[^\r]*(\r?)$", lines[at])
+    lines[at] = m[1] + one(new) + m[2]
+    save(f, lines)
+
+
 def settle(project: Path, ref: str, answer: str):
     """Trả lời các dòng `hỏi:` của mục: đổi thành `quyết:`, giữ câu hỏi."""
     f, lines, it = find(project, ref)

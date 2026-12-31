@@ -231,5 +231,117 @@ check("a check that passes without the change says so", a.load(a.find(p, t4))["b
 turns(["echo 1 > src/gb.js", "xong"]); c, t5, err = idev("task", "claude", "--plan", T + "T1"); i = a.load(a.find(p, t5))
 check("one that needs the change does not", i["blind"] is False and i["check"] == "(test -f src/ga.js) && (test -f src/gb.js)", i)
 check("and the worktree is put back", a.git(Path(i["cwd"]), "status", "--porcelain") == "" and (Path(i["cwd"]) / "src/gb.js").exists())
+
+# ---- bằng chứng gắn với đúng câu phát biểu
+W, R = p / "docs/plans/words.md", "docs/plans/words.md#"
+def write(text): W.write_text(text); sh("git add .; git commit -qm words")
+FIRST = """# Câu chữ
+
+- [x] W1 Chuyển tiền
+  - phải đúng: tổng số dư không đổi
+    - kiểm: `test -f src/ga.js`
+  - phải đúng: số dư không âm
+    - kiểm: `test -f src/login.js`
+  - tin: cơ sở dữ liệu không mất lệnh ghi
+- [x] W2 Hoàn tiền
+  - dựa vào: W1
+  - phải đúng: hoàn đủ
+  - kiểm: `true`
+- [x] W3 Sao kê
+  - dựa vào: W2
+  - tin: giờ máy chủ đúng
+  - kiểm: `true`
+"""
+write(FIRST); idev("plan", "prove"); w1, w2, w3 = item("W1"), item("W2"), item("W3")
+check("all three hold to begin with", [x["state"] for x in (w1, w2, w3)] == ["holds"] * 3, [(x["state"], x["say"]) for x in (w1, w2, w3)])
+check("what an item leans on includes what lies below it, at any depth", [(x["say"], x["ref"]) for x in w3["under"]] == [("cơ sở dữ liệu không mất lệnh ghi", R + "W1")] == [(x["say"], x["ref"]) for x in w2["under"]] and w1["under"] == [], (w2["under"], w3["under"]))
+write(FIRST.replace("tổng số dư không đổi", "chuyển tiền không báo lỗi")); w1, w2 = item("W1"), item("W2")
+check("rewording a condition ends its evidence though the code is the same", w1["state"] == "stale" and "reworded" in w1["say"] and "file" not in w1["say"], (w1["state"], w1["say"]))
+check("only for that condition, and it keeps the old words", [(g["was"], g["old"]) for g in w1["goals"]] == [("tổng số dư không đổi", [a.REWORDED]), ("", [])], w1["goals"])
+check("what rests on it is out of date too", w2["state"] == "stale", w2["say"])
+check("the overview says so once, and not as changed code", "before what must hold was reworded" in says() and "1 item held once, but the code" not in says(), says())
+c = idev("plan", "prove"); check("checking everything again does not approve the new words", "left out 1 item" in c[1] and R + "W1" in c[1] and item("W1")["state"] == "stale", c)
+c = idev("plan", "report", "handover", "docs/plans/words.md"); check("the handover does not claim it either", "trước khi yêu cầu được viết lại" in c[1] or "before the requirement was reworded" in c[1], c)
+c = idev("plan", "prove", R + "W1"); check("proving that one item does", item("W1")["state"] == "holds" and item("W2")["state"] == "holds", (c, item("W1")["say"]))
+write(FIRST.replace("tổng số dư không đổi", "chuyển tiền không báo lỗi").replace("  - tin: cơ sở", "  - phải đúng: không chuyển cho chính mình\n  - tin: cơ sở")); w1 = item("W1")
+check("a new condition is open, the others stand", w1["state"] == "open" and [g["got"] for g in w1["goals"]] == ["pass", "pass", "none"], (w1["say"], w1["goals"]))
+write(FIRST.replace("  - tin: giờ máy chủ đúng\n", "  - phải đúng: đủ mọi giao dịch\n")); w3 = item("W3")
+check("the first condition an item gets is not covered by the check that ran before it", w3["was"] == "open" and [g["got"] for g in w3["goals"]] == ["none"], (w3["was"], w3["say"], w3["goals"]))
+write(FIRST.replace("`test -f src/ga.js`", "`X`").replace("`test -f src/login.js`", "`test -f src/ga.js`").replace("`X`", "`test -f src/login.js`")); w1 = item("W1")
+check("swapping two checks does not carry their evidence along", all(g["old"] for g in w1["goals"]), w1["goals"])
+write(FIRST.replace("hoàn đủ", "**hoàn   đủ**")); check("formatting is not rewording", item("W2")["was"] == "holds", item("W2")["say"])
+write(FIRST.replace("test -f src/ga.js", "test -f src/khong.js")); idev("plan", "prove", R + "W1"); write(W.read_text().replace("tổng số dư không đổi", "tổng số dư gần đúng")); w1 = item("W1")
+check("new words do not hide a check that fails", w1["state"] == "broken", (w1["state"], w1["say"]))
+write(FIRST); turns(["true", "\n".join(f"CLAIM {n}: REFUTED - sai" for n in range(1, 4))]); idev("plan", "challenge", "agy", "docs/plans/words.md"); check("a dispute is about the words it disputed", item("W2")["state"] == "disputed", item("W2")["say"])
+write(FIRST.replace("hoàn đủ", "hoàn đủ trong bảy ngày")); check("and ends with them", item("W2")["state"] != "disputed", item("W2")["say"])
+d = next(x for x in (a.BASE / "proofs/nhap").glob("proof-*/task.json") if any(q["key"] == "W2" for q in json.loads(x.read_text())["plans"])); old = json.loads(d.read_text())
+check("evidence from before iDev kept the words says nothing about them", a.recast({"key": "W2"}, item("W2"), ["true"]) == {})
+
+# ---- agent tự sửa đề bài
+write(FIRST); turns(["sed -i.bak 's/hoàn đủ/hoàn gần đủ/; s/- \\[x\\] W3/- [ ] W3/' docs/plans/words.md; rm docs/plans/*.bak; echo '- [ ] W4 Mới' >> docs/plans/words.md; echo 5 > src/hoan.js", "xong"])
+c, t6, err = idev("task", "claude", "--plan", R + "W2"); i = item("W2")["tasks"][-1]
+check("an agent that rewrites its own condition is pointed out", len(i["planned"]) == 2 and "what must hold of “W2 Hoàn tiền”" in i["planned"][0] and "the tick of “W3" in i["planned"][1], i)
+check("where the owner decides, without blocking", "changed what the plan asks for" in idev("show", t6)[1] and not any("plan asks" in x for x in a.doubts(p, a.load(a.find(p, t6)))), idev("show", t6)[1][:900])
+c = idev("merge", t6); w2 = item("W2"); check("and still after the merge", c[0] == 0 and w2["tasks"][-1]["planned"] and "own change to what the plan asks for" in says(), (c, says()))
+check("its evidence is about the words it was given", w2["state"] == "stale" and [g["was"] for g in w2["goals"]] == ["hoàn đủ"], (w2["state"], w2["say"], w2["goals"]))
+turns(["echo '  - ghi chú: xong' >> docs/plans/words.md", "xong"]); c, t7, err = idev("task", "claude", "--plan", R + "W3"); check("a note or a new item is not", item("W3")["tasks"][-1]["planned"] == [], item("W3")["tasks"][-1])
+
+# ---- tìm lỗ hở trước khi giao việc
+for f in (p / "docs").rglob("*.md"): f.unlink()
+H = "docs/plans/holes.md#"
+(p / "docs/plans/holes.md").write_text("""# Lỗ hở
+
+- [ ] H1 Chuyển tiền
+  - từ: docs/spec.md
+  - quyết: chỉ trong nước
+  - phải đúng: chuyển tiền không báo lỗi
+    - kiểm: `test -f src/ga.js`
+  - **phải đúng:** số dư không âm
+- [ ] H2 Sao kê
+- [x] H3 Đã xong
+  - phải đúng: mở được
+- [ ] H4 In sao kê
+  - phải đúng: in đủ trang
+"""); sh("git add -A .; git commit -qm holes")
+check("work nobody looked at is counted", look()["loophole"]["left"] == 2, look()["loophole"])
+turns(["true", """CONDITION 1: **LOOPHOLE** - `chuyen` trả về ngay, không ghi gì, người gửi vẫn thấy "xong"
+**BETTER 1:** sau khi chuyển, tổng số dư không đổi và người nhận có thêm đúng số tiền
+CHECK 1: WEAK — tệp rỗng cũng qua
+CONDITION 2: TIGHT
+CHECK 2: WEAK - không có lệnh nào
+CONDITION 3: LOOPHOLE
+MISSING 1: không chuyển được cho chính mình
+WHY: tự chuyển làm tiền sinh ra
+MISSING 1: phải nhanh
+MISSING 9: không có mục này
+WHY: x"""])
+c = idev("plan", "loopholes"); sent = got(); h1, h2, h4 = item("H1"), item("H2"), item("H4"); lid = h1["loopholes"][0]["id"]
+check("only open items with conditions are read, with their checks and decisions", sent[0][0] == "agy" and all(w in sent[0][1] for w in ("CONDITION 1: chuyển tiền không báo lỗi", "test -f src/ga.js", "chỉ trong nước", "CONDITION 3: in đủ trang")) and "H3" not in sent[0][1] and "H2" not in sent[0][1], sent)
+check("a loophole counts only with a wrong result to show", [(h["about"], h["n"]) for h in h1["loopholes"]] == [("words", 1), ("check", 2), ("missing", 3)] and h4["loopholes"] == [], (h1["loopholes"], h4["loopholes"]))
+check("one it could not name is unsure, not fine", h4["probed"]["unsure"] == 1 and h1["probed"]["unsure"] == 0 and h2["probed"] is None, (h4["probed"], h1["probed"]))
+check("the command says it plainly", c[0] == 0 and "is also met by: `chuyen` trả về ngay" in c[1] and f"take {lid} N" in c[1], c)
+check("it changes nothing by itself", "chuyển tiền không báo lỗi" in (p / "docs/plans/holes.md").read_text() and h1["state"] == "todo" and "wrong result would pass" in says(), says())
+turns(["echo 1 > src/chuyen.js", "xong"]); c, t8, err = idev("task", "claude", "--plan", H + "H1"); sent = got()[0][1]
+check("the agent that gets it is told how not to pass", "meets the words of “chuyển tiền không báo lỗi”: `chuyen` trả về ngay" in sent and "passes the check of" in sent and "tự chuyển" not in sent, sent)
+subprocess.run(["git", "worktree", "remove", "--force", a.load(a.find(p, t8))["cwd"]], cwd=p); shutil.rmtree(a.find(p, t8))
+os.environ["IDEV_IN_TASK"] = "1"; c = idev("plan", "take", lid, "1"); os.environ.pop("IDEV_IN_TASK"); check("an agent inside a task cannot take one", c[0] == 1 and "không báo lỗi" in (p / "docs/plans/holes.md").read_text(), c)
+c = idev("plan", "take", lid, "all"); check("nor can they be taken all at once", c[0] == 1 and "one by one" in c[2], c)
+c = idev("plan", "take", lid, "1"); t = (p / "docs/plans/holes.md").read_text(); h1 = item("H1")
+check("taking one rewords the condition and keeps its check", "  - phải đúng: sau khi chuyển, tổng số dư không đổi và người nhận có thêm đúng số tiền\n    - kiểm: `test -f src/ga.js`\n" in t and h1["own"] == {"0": "test -f src/ga.js"}, (c, t))
+check("the weak check is still weak under the new words, which need no second look", [h["about"] for h in h1["loopholes"]] == ["check", "missing"] and h1["loopholes"][0]["text"].startswith("sau khi chuyển") and h1["probed"], (h1["loopholes"], h1["probed"]))
+c = idev("plan", "take", lid, "2"); check("words cannot fix a check", c[0] == 1 and "words cannot fix" in c[2] and len(item("H1")["loopholes"]) == 2, c)
+c = idev("plan", "take", lid, "3", "không ai chuyển được cho chính mình"); t = (p / "docs/plans/holes.md").read_text(); h1 = item("H1")
+check("a missing one is added in the owner's words", h1["must"][2:] == ["không ai chuyển được cho chính mình"] and [h["about"] for h in h1["loopholes"]] == ["check"] and h1["probed"], (c, h1["must"], h1["loopholes"]))
+c = idev("plan", "take", lid, "3", "thêm lần nữa"); check("one decision is made once", c[0] == 1 and "already" in c[2] and len(item("H1")["must"]) == 3, (c, item("H1")["must"]))
+(p / "docs/plans/holes.md").write_text(t.replace("test -f src/ga.js", "test -s src/ga.js")); check("another check ends what was said about the old one", item("H1")["loopholes"] == [], item("H1")["loopholes"])
+(p / "docs/plans/holes.md").write_text(t); idev("plan", "skip", lid, "2"); check("one left as it is stays away", item("H1")["loopholes"] == [] and "wrong result would pass" not in says(), item("H1")["loopholes"])
+c = idev("plan", "loopholes"); check("nothing is read twice for nothing", c[0] == 1 and "read already" in c[2], c)
+turns(["true", "CONDITION 1: TIGHT\nCONDITION 1: LOOPHOLE - x\nCONDITION 2: TIGHT\nCONDITION 3: TIGHT"]); c = idev("plan", "loopholes", "claude", H + "H1"); sent = got()[0]
+check("named, it is read again, by the AI asked for, knowing what was accepted", sent[0] == "claude" and "do not report them again" in sent[1] and "tệp rỗng cũng qua" in sent[1] and item("H1")["probed"]["unsure"] == 1, (c, sent, item("H1")["probed"]))
+(p / "docs/plans/holes.md").write_text(t.replace("số dư không âm", "số dư đúng")); check("new words need a new look", item("H1")["probed"] is None and look()["loophole"]["left"] == 1, item("H1")["probed"])
+(p / "docs/plans/holes.md").write_text(t)
+turns(["true", "MISSING 1: đủ mọi giao dịch\nWHY: sao kê trống vẫn mở được"]); c = idev("plan", "loopholes", "agy", H + "H2"); h2 = item("H2"); check("an item without conditions gets proposals for them", [h["text"] for h in h2["loopholes"]] == ["đủ mọi giao dịch"], (c, h2))
+turns(["true", "Tôi không rõ."]); c = idev("plan", "loopholes", "agy", H + "H4"); check("an answer without a readable line is a failure, and the last good one stands", c[0] == 1 and "no line iDev can read" in c[2] and item("H4")["probed"]["unsure"] == 1, (c, item("H4")["probed"]))
+P.reword(p, H + "H1", "số dư không âm", "số dư: từ 0 trở lên"); check("a bold label and a colon survive", "  - **phải đúng:** số dư: từ 0 trở lên\n" in (p / "docs/plans/holes.md").read_text() and "số dư: từ 0 trở lên" in item("H1")["must"], (p / "docs/plans/holes.md").read_text())
 shutil.rmtree(home, ignore_errors=True)
 print("all good" if not bad else "FAILED"); sys.exit(bool(bad))

@@ -3,6 +3,7 @@
 
   idev-audit report MÁY [DỰ_ÁN]             JSON của riêng máy này
   idev-audit merge [--json] TỆP...          gộp các máy (idev audit)
+  idev-audit state MÁY                      mỗi dự án đang ở commit nào; không kiểm gì, để biết kết quả đã lưu còn mới không
   idev-audit accept MÃ [LÝ_DO]              chủ chấp nhận điều này 90 ngày; có chỗ mới thì vẫn báo lại
   idev-audit reopen MÃ                      thôi chấp nhận
   idev-audit note DỰ_ÁN MẢNG AGENT < LỜI    giữ lời đánh giá của AI, kèm commit lúc đó
@@ -23,6 +24,8 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+
+import idev_plan
 
 HOME = Path.home()
 BASE = Path(os.environ.get("IDEV_HOME") or HOME / ".idev")
@@ -444,6 +447,34 @@ def projects(host: str) -> list[tuple[str, Path]]:
     return [(r[0], Path(r[2].strip())) for r in rows if len(r) == 3 and r[1] == host]
 
 
+def rules() -> str:
+    """Dấu của chính bộ kiểm. Đổi thì kết quả cũ có thể thiếu điều mới biết tìm."""
+    return hashlib.sha1(Path(__file__).read_bytes()).hexdigest()[:12]
+
+
+def head(path: Path) -> str:
+    return run("git", "rev-parse", "-q", "--verify", "HEAD", cwd=path)[1].strip() if path.is_dir() else ""
+
+
+def state(host: str) -> dict:
+    """Rẻ, không kiểm gì: mỗi dự án đang ở commit nào, để biết kết quả đã lưu còn mới không."""
+    return {"rules": rules(), "stamps": {n: head(p) for n, p in projects(host)}}
+
+
+def planned(path: Path) -> dict:
+    """Điều đã đưa vào plan của dự án: mã → mục nào, đã tích chưa. Plan là bản gốc, nên xoá mục ở đó thì điều này lại chờ chủ quyết."""
+    got = {}
+    try:
+        for f in idev_plan.load(path):
+            for it in f["items"]:
+                code = next((c for c, s in SAY.items() if it["title"].startswith(s[2] + ":")), None)
+                if code and it["mark"] in ("todo", "doing", "done") and (code not in got or got[code]["done"]):
+                    got[code] = {"ref": f"{f['file']}#{it['key']}", "done": it["mark"] == "done"}
+    except (OSError, ValueError, KeyError):
+        pass
+    return got
+
+
 def report(host: str, only: str = "") -> dict:
     began, book, items, checked, skipped = time.time(), kept(), [], [], []
     live = set()
@@ -470,11 +501,12 @@ def report(host: str, only: str = "") -> dict:
                 level = "high"
             items.append({"key": key, "code": code, "scope": scope, "area": area_, "level": level, "where": where[:12], "n": len(where), "since": since, **({"accepted": {k: a[k] for k in ("why", "at", "until")}} if fine else {})})
 
-    got, seen_all = [], []
+    got, seen_all, stamps = [], [], {}
     for name, path in projects(host):
         seen_all.append(name)
         if only and name != only:
             continue
+        stamps[name] = head(path)
         if not path.is_dir():
             skipped.append({"scope": name, "area": "operations", "name": "Everything", "why": "its folder is not there"})
             continue
@@ -482,6 +514,10 @@ def report(host: str, only: str = "") -> dict:
         got.append(name)
         for title, area, f in PROJECT:
             do(name, title, area, f, p)
+        plans = planned(path) if any(i["scope"] == name for i in items) else {}
+        for i in items:
+            if i["scope"] == name and i["code"] in plans:
+                i["planned"] = plans[i["code"]]
         for area in NAMES:
             r = book["reviews"].get(f"{name}|{area}")
             if r:
@@ -494,11 +530,11 @@ def report(host: str, only: str = "") -> dict:
     for k in done:  # hết chuyện thì quên ngày bắt đầu, để lần sau lại tính từ đầu
         del book["seen"][k]
     keep({**book, "reviews": {k: {x: y for x, y in r.items() if x != "behind"} for k, r in book["reviews"].items()}})
-    return {"host": host, "at": time.time(), "took": round(time.time() - began, 1), "projects": got, "items": items, "checked": checked, "skipped": skipped, "reviews": {k: r for k, r in book["reviews"].items() if not only or k.startswith(only + "|")}}
+    return {"host": host, "at": time.time(), "took": round(time.time() - began, 1), "projects": got, "stamps": stamps, "rules": rules(), "items": items, "checked": checked, "skipped": skipped, "reviews": {k: r for k, r in book["reviews"].items() if not only or k.startswith(only + "|")}}
 
 
 def merge(got: list[dict], off: list[str]) -> dict:
-    o = {"at": min((g["at"] for g in got), default=time.time()), "hosts": [{"name": g["host"], "projects": g["projects"]} for g in got], "off": off, "items": [], "checked": [], "skipped": [], "reviews": [], "unchecked": UNCHECKED,
+    o = {"at": min((g["at"] for g in got), default=time.time()), "hosts": [{"name": g["host"], "projects": g["projects"], "stamps": g.get("stamps"), "rules": g.get("rules")} for g in got], "off": off, "items": [], "checked": [], "skipped": [], "reviews": [], "unchecked": UNCHECKED,
          "about": {c: {"area": a, "title": t, "why": w, "fix": f} for c, (a, _, t, w, f) in SAY.items()}}
     for g in got:
         for k in ("items", "checked", "skipped"):
@@ -515,7 +551,7 @@ def as_text(o: dict) -> str:
         out += [f"{name}: " + (", ".join(f"{n} {l}" for l in LEVELS if (n := sum(i["level"] == l for i in mine))) or "nothing found")]
         for code in dict.fromkeys(i["code"] for i in mine):
             same = [i for i in mine if i["code"] == code]
-            out += ["", f"  [{same[0]['level']}] {SAY[code][2]}"] + [f"    {i['scope'] or i['host']}{' (' + i['host'] + ')' if i['scope'] else ''}: {'; '.join(i['where'][:3])}{f' and {i[chr(110)] - 3} more' if i['n'] > 3 else ''}" for i in same] + [f"    Fix: {SAY[code][4]}"]
+            out += ["", f"  [{same[0]['level']}] {SAY[code][2]}"] + [f"    {i['scope'] or i['host']}{' (' + i['host'] + ')' if i['scope'] else ''}: {'; '.join(i['where'][:3])}{f' and {i[chr(110)] - 3} more' if i['n'] > 3 else ''}{(' (ticked in the plan, but still there)' if i['planned']['done'] else ' (in the plan)') if 'planned' in i else ''}" for i in same] + [f"    Fix: {SAY[code][4]}"]
         ok = sum(c["ok"] for c in o["checked"] if c["area"] == area)
         fine = sum(i["area"] == area and "accepted" in i for i in o["items"])
         out += ["", f"  {ok} checks found nothing" + (f", {fine} accepted by you" if fine else "") + ". Not checked: " + "; ".join(u.split(":")[0].lower() for u in UNCHECKED[area]) + ".", ""]
@@ -555,6 +591,8 @@ def main():
     a = [x for x in sys.argv[1:] if x != "--json"]
     if len(a) in (2, 3) and a[0] == "report":
         print(json.dumps(report(a[1], a[2] if len(a) == 3 else ""), ensure_ascii=False, separators=(",", ":")))
+    elif len(a) == 2 and a[0] == "state":
+        print(json.dumps(state(a[1]), ensure_ascii=False, separators=(",", ":")))
     elif len(a) >= 2 and a[0] == "merge":
         got, off = [], []
         for f in a[1:]:

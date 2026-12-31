@@ -21,6 +21,13 @@ exports.run = async () => {
     check('an area is written from here', await web('Write It') && await until(() => fs.existsSync(path.join(home, 'Labs/dat-lich/docs/specs/built/ho-so-kham.md')))); await nap(3500); await ask('5-written')
     check('it can keep up by itself', await ask('open:.sync input') === 'yes' && await until(() => fs.existsSync(path.join(home, '.idev/spec-auto')) && /dat-lich/.test(fs.readFileSync(path.join(home, '.idev/spec-auto'), 'utf8')))); await nap(2500); await ask('6-auto')
     await vscode.workspace.getConfiguration('workbench').update('colorTheme', 'Default Light Modern', true); await web('For You'); await nap(1500); await ask('7-light')
+    // Dự án viết mã trước: có spec, chưa có plan nào. Trước đây trang chỉ nói "chưa có plan" và giấu mất câu hỏi.
+    const dir = path.join(home, 'Labs/dat-lich'), away = path.join(home, 'cat'), at = f => path.join(dir, f); fs.mkdirSync(away)
+    for (const f of ['docs/plans', 'docs/ROADMAP.md', 'docs/orders']) if (fs.existsSync(at(f))) fs.renameSync(at(f), path.join(away, f.replace('/', '-')))
+    const spec = path.join(dir, 'docs/specs/built/ho-so-kham.md'); fs.writeFileSync(spec, fs.readFileSync(spec, 'utf8').replace(/(- B1\. [^\n]*\n(?:  - mã: [^\n]*\n)?)/, '$1  - hỏi: Có đúng là chỉ bác sĩ đang khám không?\n'))
+    await web('Refresh'); await nap(3000); await ask('8-no-plan')
+    check('without a plan the questions still show', await ask('open:.gate .ask .row') === 'yes'); check('and what to do next', await ask('open:.steps li') === 'yes' && await ask('open:.flow .at-you') === 'yes')
+    check('one click plans the tests of an area', await web('Spec') && await web('Plan Tests') && await until(() => fs.existsSync(at('docs/plans')) && fs.readdirSync(at('docs/plans')).some(f => /Viết test cho[^]*từ: docs\/specs\/built[^]*phải đúng/.test(fs.readFileSync(path.join(dir, 'docs/plans', f), 'utf8'))), 10000)); await nap(2500); await ask('9-tests')
     say('END ok')
   } catch (e) { say('END', e.stack) }
 }

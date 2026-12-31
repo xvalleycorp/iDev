@@ -37,7 +37,7 @@ idev status --json                    hosts, projects, tasks (used by the iDev e
 idev hub                              chat sessions on a host, JSON lines (used by the iDev extension)
 
 Claude Code (claude) and Antigravity (agy) working together. PROMPT "-" reads stdin.
-idev ask    PROJECT AGENT [--model M] PROMPT                    read-only question, waits for the answer
+idev ask    PROJECT AGENT [--model M] [--effort E] PROMPT       read-only question, waits for the answer
 idev task   PROJECT AGENT [--model M] [--check COMMAND] PROMPT  edit code on its own branch, prints the task ID
                                       a failed check goes back to the agent up to 2 times; --fix 0 turns that off
                                       --must "CONDITION" (repeatable): must hold at the end, the reviewer answers each one
@@ -55,6 +55,8 @@ idev plan   PROJECT note|must|check|answer REF TEXT             write a decision
 idev plan   PROJECT needs|trust REF TEXT                       what the item rests on (G2, docs/ROADMAP.md#G3), what it takes on trust
 idev plan   PROJECT done|undo REF, add FILE[#KEY] TEXT          tick or add an item; the file is edited, not committed
 idev plan   PROJECT prove [REF [COMMAND]]                       run the check again on today's code; no REF: every finished item with old evidence
+idev plan   PROJECT loopholes [AGENT] [FILE|REF]                before work starts: have an AI find wrong results that the conditions or checks would pass;
+                                      take ID N [YOUR WORDS] rewords the condition, skip ID N leaves it
 idev plan   PROJECT challenge [AGENT] [FILE|REF]                have an AI that did not write it try to refute what is claimed as done
 idev plan   PROJECT sweep [start [N|FILE] [AGENT]]             have one AI sort the open items against today's code and the other refute it; no word: results
 idev plan   PROJECT sweep ok|done|drop|keep ID N,N|all         close or keep what they found; answer ID N TEXT; goal ID N puts a goal into the plan
@@ -65,6 +67,8 @@ idev plan   PROJECT take|skip ID N,N|all, leave SPEC#PART      add or dismiss wh
 idev plan   PROJECT delivery, report today|week|client [AGENT] progress and what waits for you; a report whose sentences are checked against the facts
 idev plan   PROJECT report handover [FILE]                     a handover document, its known limits first
                                       give an item to an agent: idev task PROJECT AGENT --plan REF "extra note, may be empty"
+idev models PROJECT                                             which model starts each kind of work, and what jobs have cost
+idev models PROJECT use KIND MODEL [EFFORT], auto [KIND], off|on   change that; --all for every project on that host
 idev merge  PROJECT ID [--force]                                merge the task's branch; refuses unless its check passed on this exact code
 Add  -H HOST  right after the command name to pick a host.
 U
@@ -239,15 +243,16 @@ in_project() { # caffeinate giữ máy Mac thức khi lệnh đang chạy; Linux
 }
 
 agent() { # agent MÁY LỆNH THAM_SỐ...: gọi idev-agent trên máy giữ dự án, lời giao đi qua stdin
-  local h=$1 tty=-T; shift; [ "$1" = shell ] && tty=-t
-  on "$h" "[ -x ~/.idev/bin/idev-agent ] || { echo 'idev: not installed on this host, run: idev deploy' >&2; exit 1; }; exec ~/.idev/bin/idev-agent$(printf ' %q' "$@")" $tty
+  local h=$1 tty=-T lang=""; shift; [ "$1" = shell ] && tty=-t
+  case "${IDEV_LANGUAGE:-}" in auto|en|vi|zh-cn|zh-tw|ja|ko|th|id|es|pt-br|fr|de) lang="export IDEV_LANGUAGE=$IDEV_LANGUAGE; ";; esac  # ssh không mang biến môi trường theo
+  on "$h" "$lang[ -x ~/.idev/bin/idev-agent ] || { echo 'idev: not installed on this host, run: idev deploy' >&2; exit 1; }; exec ~/.idev/bin/idev-agent$(printf ' %q' "$@")" $tty
 }
 
 coop() { # tách tuỳ chọn, tham số và lời giao (luôn là tham số cuối)
   local need=2 opts=() args=() text=""
   while [ $# -gt 0 ]; do
     case "$1" in
-      --model|--check|--fix|--must|--plan) [ $# -ge 2 ] || die "$1 needs a value"; opts+=("$1=$2"); shift 2 ;;
+      --model|--effort|--check|--fix|--must|--plan) [ $# -ge 2 ] || die "$1 needs a value"; opts+=("$1=$2"); shift 2 ;;
       *) args+=("$1"); shift ;;
     esac
   done
@@ -278,7 +283,7 @@ deploy() {
     list=projects.conf; [ ! -f "$HERE/checks.conf" ] || list="$list checks.conf"
     # Máy đang ngồi: danh bạ là một tệp duy nhất ở đây, nên nối tới chứ không chép (chép qua symlink sẽ đè chính bản gốc).
     if [ "$(here)" = "$h" ]; then list=${list#projects.conf}; touch "$HOME/.idev/here"; ln -sfn "$BOOK" "$HOME/.idev/projects.conf"; fi
-    if tar -C "$HERE" -cf - bin/idev bin/idev-agent bin/idev_plan.py bin/idev_files.py bin/idev_deliver.py bin/idev_sweep.py bin/idev_built.py bin/idev-hub bin/idev-usage bin/idev-cost bin/idev-audit acp/package.json acp/package-lock.json hosts.conf $list -C "$guide" AGENTS.md ${own[@]+"${own[@]}"} | on "$h" 'mkdir -p ~/.idev && chmod 700 ~/.idev && tar -C ~/.idev -xf - && python3 ~/.idev/bin/idev-agent _install all '"$h" -o BatchMode=yes -o ConnectTimeout=6
+    if tar -C "$HERE" -cf - bin/idev bin/idev-agent bin/idev_plan.py bin/idev_files.py bin/idev_deliver.py bin/idev_sweep.py bin/idev_built.py bin/idev_loophole.py bin/idev_route.py bin/idev-hub bin/idev-usage bin/idev-cost bin/idev-audit acp/package.json acp/package-lock.json hosts.conf $list -C "$guide" AGENTS.md ${own[@]+"${own[@]}"} | on "$h" 'mkdir -p ~/.idev && chmod 700 ~/.idev && tar -C ~/.idev -xf - && python3 ~/.idev/bin/idev-agent _install all '"$h" -o BatchMode=yes -o ConnectTimeout=6
     then echo "✓ $h"
     else echo "✗ $h: install failed"; fi
   done
@@ -406,10 +411,11 @@ cost_of() { # cost_of [DỰ_ÁN] [SỐ_NGÀY] [--json]: mỗi máy tự đọc l
   python3 "$HERE/bin/idev-cost" merge "$p" $json ${HOST:+--host=$HOST} "$t"/out/*
 }
 
-audit_of() { # audit_of [DỰ_ÁN] [--json] | accept MÃ LÝ_DO | reopen MÃ | note DỰ_ÁN MẢNG AGENT | deps DỰ_ÁN
+audit_of() { # audit_of [DỰ_ÁN] [--json] | accept MÃ LÝ_DO | reopen MÃ | note DỰ_ÁN MẢNG AGENT | deps DỰ_ÁN | state
   local h t p="" json=""
   case "${1:-}" in
     accept|reopen|note) [ $# -ge 2 ] && [ -n "$HOST" ] || die "usage: idev audit $1 -H HOST …"; on "$HOST" "exec ~/.idev/bin/idev-audit $(printf '%q ' "$@")"; return;;
+    state) [ $# -eq 1 ] && [ -n "$HOST" ] || die "usage: idev audit -H HOST state"; on "$HOST" "exec ~/.idev/bin/idev-audit state $HOST" -T -o BatchMode=yes -o ConnectTimeout=6 </dev/null; return;;
     deps) [ $# -eq 2 ] || die "usage: idev audit deps PROJECT"; valid "$2"; h=${HOST:-$(locate "$2")}; on "$h" "exec ~/.idev/bin/idev-audit deps $(printf %q "$(dir_of "$h" "$2")")"; return;;
   esac
   for h in "$@"; do case "$h" in --json) json=--json;; -*) die "usage: idev audit [PROJECT] [--json]";; *) p=$h; valid "$p";; esac; done
@@ -450,7 +456,7 @@ case "$CMD" in
   cost) cost_of "$@" ;;
   audit) audit_of "$@" ;;
   project) project "$@" ;;
-  open|sh|run|port|app|where|ask|task|review|reply|tasks|show|diff|stop|check|risk|drill|merge|drop|plan)
+  open|sh|run|port|app|where|ask|task|review|reply|tasks|show|diff|stop|check|risk|drill|merge|drop|plan|models)
     [ $# -ge 1 ] || die "missing project name"
     P=$1; shift; valid "$P"; H=${HOST:-$(locate "$P")}; DIR=$(dir_of "$H" "$P")
     case "$CMD" in
@@ -458,7 +464,7 @@ case "$CMD" in
       where) echo "$H:$DIR" ;;
       sh) agent "$H" shell "$DIR" ;;
       ask|task|review|reply) coop "$@" ;;
-      tasks|show|diff|stop|check|risk|drill|merge|drop|plan) agent "$H" "$CMD" "$DIR" "$@" </dev/null ;;
+      tasks|show|diff|stop|check|risk|drill|merge|drop|plan|models) agent "$H" "$CMD" "$DIR" "$@" </dev/null ;;
       run) [ "${1:-}" = -- ] && shift; [ $# -ge 1 ] || die "missing command"; in_project "$H" "$P" "$(quote "$@")" ;;
       port) [ $# -ge 1 ] || die "missing port"; is_self "$H" && die "the project is on this computer, open localhost directly"
             A=(); for n in "$@"; do case "$n" in *[!0-9]*|'') die "invalid port: $n";; esac; A+=(-L "127.0.0.1:$n:localhost:$n"); echo "http://localhost:$n  ->  $H"; done

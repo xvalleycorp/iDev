@@ -1,7 +1,8 @@
 // Plan: một tab cho mỗi dự án. Dữ liệu là `idev plan --json`, tính lại từ Markdown, git và sổ task mỗi lần mở; tab không giữ gì riêng.
 const vscode = require('vscode')
-const crypto = require('crypto')
 const chat = require('./chat')
+const words = require('./words')
+const { tr } = words
 
 let ctx, o
 const tabs = new Map()
@@ -11,13 +12,10 @@ class Plan {
   constructor(p, panel) {
     Object.assign(this, { p, panel, sig: '', at: 0, turn: 0, tries: 0 })
     tabs.set(p.host + p.path, this)
-    const w = panel.webview, media = vscode.Uri.joinPath(ctx.extensionUri, 'media'), at = f => w.asWebviewUri(vscode.Uri.joinPath(media, f)), nonce = crypto.randomBytes(16).toString('hex')
-    w.options = { enableScripts: true, localResourceRoots: [media] }
-    panel.title = `Plan: ${p.name}`; panel.iconPath = vscode.Uri.joinPath(media, 'icon.png')
-    w.html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${w.cspSource}; script-src 'nonce-${nonce}'">
-<link rel="stylesheet" href="${at('plan.css')}"><link rel="stylesheet" href="${at('deliver.css')}"><link rel="stylesheet" href="${at('now.css')}"></head><body><script nonce="${nonce}" src="${at('plan.js')}"></script><script nonce="${nonce}" src="${at('deliver.js')}"></script><script nonce="${nonce}" src="${at('now.js')}"></script></body></html>`
-    w.onDidReceiveMessage(m => this.take(m).catch(e => { o.out.appendLine(e.stack || String(e)); this.post({ ev: 'oops', text: chat.cutOff(e) ? `That did not go through: ${p.host} is not connected. Try again once it is back.` : e.message }); if (chat.cutOff(e)) this.miss(e) }))
+    const w = panel.webview, media = vscode.Uri.joinPath(ctx.extensionUri, 'media')
+    panel.iconPath = vscode.Uri.joinPath(media, 'icon.png')
+    words.page(panel, media, { css: ['plan.css', 'deliver.css', 'now.css'], js: ['plan.js', 'deliver.js', 'now.js'], name: () => { panel.title = tr('Plan: {0}', p.name) } })
+    w.onDidReceiveMessage(m => this.take(m).catch(e => { o.out.appendLine(e.stack || String(e)); this.post({ ev: 'oops', text: chat.cutOff(e) ? tr('That did not go through: {0} is not connected. Try again once it is back.', p.host) : e.message }); if (chat.cutOff(e)) this.miss(e) }))
     panel.onDidDispose(() => { clearTimeout(this.timer); this.turn++; tabs.delete(p.host + p.path) })
     panel.onDidChangeViewState(() => { if (panel.visible && Date.now() - this.at > 15000) this.load() })
   }
@@ -49,19 +47,19 @@ class Plan {
   }
 
   async draft(file) {
-    const a = await o.pickAgent(`Propose Items from ${file}: Which Agent?`); if (!a) return
-    return this.work(`${chat.AGENTS[a]} is reading ${file}. This can take several minutes…`, () => this.idev('draft', file, a))
+    const a = await o.pickAgent(tr('Propose Items from {0}: Which Agent?', file)); if (!a) return
+    return this.work(tr('{0} is reading {1}. This can take several minutes…', chat.AGENTS[a], file), () => this.idev('draft', file, a))
   }
 
   // Báo cáo mở thành tệp chưa lưu, để chủ đọc và sửa trước khi gửi. iDev không tự gửi đi đâu.
   async report(kind, files) {
-    if (!kind) kind = (await vscode.window.showQuickPick([{ label: 'Today', k: 'today' }, { label: 'This Week', k: 'week' }, { label: 'This Week, for the Client', k: 'client', description: 'without agents and internal decisions' }], { title: 'Which Report?' }))?.k
+    if (!kind) kind = (await vscode.window.showQuickPick([{ label: tr('Today'), k: 'today' }, { label: tr('This Week'), k: 'week' }, { label: tr('This Week, for the Client'), k: 'client', description: tr('without agents and internal decisions') }], { title: tr('Which Report?') }))?.k
     if (!kind) return
     let more = ''
-    if (kind === 'handover' && files.length > 1) more = (await vscode.window.showQuickPick([{ label: 'All Plans', k: '-' }, ...files.map(f => ({ label: f, k: f }))], { title: 'Hand Over Which Plan?' }))?.k
-    else if (kind !== 'handover') more = (await vscode.window.showQuickPick([{ label: 'Facts Only', k: '-', description: 'computed by iDev, no AI' }, ...Object.entries(chat.AGENTS).map(([k, label]) => ({ label: `Facts and a Summary by ${label}`, k, description: 'uses one turn; sentences that do not match the facts are held back' }))], { title: 'Who Writes It?' }))?.k
+    if (kind === 'handover' && files.length > 1) more = (await vscode.window.showQuickPick([{ label: tr('All Plans'), k: '-' }, ...files.map(f => ({ label: f, k: f }))], { title: tr('Hand Over Which Plan?') }))?.k
+    else if (kind !== 'handover') more = (await vscode.window.showQuickPick([{ label: tr('Facts Only'), k: '-', description: tr('computed by iDev, no AI') }, ...Object.entries(chat.AGENTS).map(([k, label]) => ({ label: tr('Facts and a Summary by {0}', label), k, description: tr('uses one turn; sentences that do not match the facts are held back') }))], { title: tr('Who Writes It?') }))?.k
     if (more === undefined) return
-    const got = await this.work('Writing the report…', () => this.idev('report', kind, ...(more && more !== '-' ? [more] : [])))
+    const got = await this.work(tr('Writing the report…'), () => this.idev('report', kind, ...(more && more !== '-' ? [more] : [])))
     await vscode.window.showTextDocument(await vscode.workspace.openTextDocument({ language: 'markdown', content: got }), { preview: false })
     await vscode.commands.executeCommand('markdown.showPreviewToSide')
   }
@@ -76,61 +74,73 @@ class Plan {
     if (m.do === 'reconnect') { this.tries = 0; this.post({ ev: 'away', host: p.host, trying: true }); await chat.reach(p.host, true); return this.load() }
     if (m.do === 'view') { this.view = ['specs', 'delivery'].includes(m.view) ? m.view : ''; return this.view && this.look() }
     if (m.do === 'draft') return this.draft(m.file)
-    if (m.do === 'another') { const f = await vscode.window.showQuickPick(m.files, { title: 'Which File Is the Spec?', placeHolder: 'Markdown files in this project' }); return f && this.draft(f) }
+    if (m.do === 'another') { const f = await vscode.window.showQuickPick(m.files, { title: tr('Which File Is the Spec?'), placeHolder: tr('Markdown files in this project') }); return f && this.draft(f) }
     if (m.do === 'take' || m.do === 'skip') return call(m.do, m.id, m.n)
     if (m.do === 'leave') return call('leave', m.ref)
     if (m.do === 'from') {
-      const t = await vscode.window.showInputBox({ title: 'New Plan Item', prompt: `For “${m.title}”. What will be true when it is done?`, ignoreFocusOut: true }); if (!t || !text(t)) return
+      const t = await vscode.window.showInputBox({ title: tr('New Plan Item'), prompt: tr('For “{0}”. What will be true when it is done?', m.title), ignoreFocusOut: true }); if (!t || !text(t)) return
       await this.idev('from', (await this.idev('add', m.into, text(t))).trim(), m.ref); return this.load()
     }
     if (m.do === 'sweep') {
       if (m.op === 'start' && m.all) {
         const n = Number(m.all), k = Number(m.rounds); if (!Number.isInteger(n) || !Number.isInteger(k) || n < 1) return
-        if (await vscode.window.showWarningMessage(`Read all ${n} plans?`, { modal: true, detail: `About ${k} rounds, one Claude and one Antigravity turn each, up to 8 minutes a round (${k > 7 ? `as long as ${Math.ceil(k * 8 / 60)} hours` : 'about an hour at most'}). They only read. It goes on while VS Code is closed, stops at the first failure, and you can stop it here.` }, 'Read All') !== 'Read All') return
-        return this.work('Starting…', async () => { await this.idev('sweep', 'start', String(n)); await o.refresh() })
+        if (await vscode.window.showWarningMessage(tr('Read all {0} plans?', n), { modal: true, detail: tr('About {0} rounds, one Claude and one Antigravity turn each, up to 8 minutes a round ({1}). They only read. It goes on while VS Code is closed, stops at the first failure, and you can stop it here.', k, k > 7 ? tr('as long as {0} hours', Math.ceil(k * 8 / 60)) : tr('about an hour at most')) }, tr('Read All')) !== tr('Read All')) return
+        return this.work(tr('Starting…'), async () => { await this.idev('sweep', 'start', String(n)); await o.refresh() })
       }
-      if (m.op === 'start') return this.work('Starting…', async () => { await this.idev('sweep', 'start', ...(m.file ? [m.file] : [])); await o.refresh() })
+      if (m.op === 'start') return this.work(tr('Starting…'), async () => { await this.idev('sweep', 'start', ...(m.file ? [m.file] : [])); await o.refresh() })
       if (m.op === 'stop') { await o.idev(o.at('stop', p, m.id)); await o.refresh(); return this.load() }
       if (m.op === 'answer') return text(m.text) && call('sweep', 'answer', m.id, String(m.n), text(m.text))
-      return ['ok', 'done', 'drop', 'keep'].includes(m.op) && this.work('Updating the plan file…', () => this.idev('sweep', m.op, m.id, String(m.n)))
+      return ['ok', 'done', 'drop', 'keep'].includes(m.op) && this.work(tr('Updating the plan file…'), () => this.idev('sweep', m.op, m.id, String(m.n)))
     }
     if (m.do === 'built') { // spec dựng từ mã
       if (m.op === 'read') {
         const all = Number(m.all) || 0, k = all || 3
-        if (!m.area && await vscode.window.showWarningMessage(all ? `Write or update all ${all} areas?` : 'Write specs from the code?', { modal: true, detail: `${m.first ? 'Claude first divides the app into areas. Then, for' : 'For'} ${all ? 'each area' : 'the next areas, up to 3'}, Claude writes down what the code does and Antigravity tries to refute it: two or three turns and about 15 minutes an area${k > 4 ? `, so about ${Math.ceil(k / 4)} hours` : ''}. The result goes into docs/specs/built/ in this project, not committed. It goes on while VS Code is closed and you can stop it here.` }, 'Start') !== 'Start') return
-        return this.work('Starting…', async () => { await this.idev('built', 'read', ...(m.area ? [m.area] : all ? [String(all)] : [])); await o.refresh() })
+        if (!m.area && await vscode.window.showWarningMessage(all ? tr('Write or update all {0} areas?', all) : tr('Write specs from the code?'), { modal: true, detail: tr('{0}{1} For each one, Claude writes down what the code does and Antigravity tries to refute it: two or three turns and about 15 minutes an area{2}. The result goes into docs/specs/built/ in this project, not committed. It goes on while VS Code is closed and you can stop it here.', m.first ? tr('Claude first divides the app into areas. ') : '', all ? tr('This covers every area.') : tr('This covers the next areas, up to 3.'), k > 4 ? tr(', so about {0} hours', Math.ceil(k / 4)) : '') }, tr('Start')) !== tr('Start')) return
+        return this.work(tr('Starting…'), async () => { await this.idev('built', 'read', ...(m.area ? [m.area] : all ? [String(all)] : [])); await o.refresh() })
       }
-      if (m.op === 'map') return this.work('Starting…', async () => { await this.idev('built', 'map'); await o.refresh() })
+      if (m.op === 'map') return this.work(tr('Starting…'), async () => { await this.idev('built', 'map'); await o.refresh() })
       if (m.op === 'stop') { await o.idev(o.at('stop', p, m.id)); await o.refresh(); return this.load() }
       if (m.op === 'auto') return call('built', 'auto', m.on ? 'on' : 'off')
+      if (m.op === 'cover') { // mục "viết test cho vùng này": spec dựng từ mã trở thành thứ có test canh
+        const a = m.areas.length > 1 ? (await vscode.window.showQuickPick(m.areas.map(a => ({ label: a.title, description: a.file, a })), { title: tr('Plan Tests for Which Area?') }))?.a : m.areas[0]; if (!a) return
+        const vi = /[ăâđêôơưạ-ỹ]/i.test(a.title), ref = (await this.idev('add', `docs/plans/${a.slug}.md`, vi ? `Viết test cho ${a.title}, theo spec dựng từ mã` : `Write tests for ${a.title}, from the spec of what it does`)).trim()
+        for (const [k, t] of [['from', a.file], ['must', vi ? 'làm sai một điều trong spec thì có ít nhất một test hỏng' : 'breaking any line of the spec makes at least one test fail'], ['must', vi ? 'điều nào không test được thì được liệt kê kèm lý do' : 'every line that cannot be tested is listed with the reason']]) await this.idev(k, ref, t)
+        vscode.window.showInformationMessage(tr('Added to docs/plans/{0}.md. Commit it together with {1} before you give it to an agent: agents only see committed files.', a.slug, a.file))
+        this.focus = ref; return this.load()
+      }
       if (m.op === 'fine') return call('built', 'fine', m.ref)
       return m.op === 'wrong' && call('built', 'wrong', m.ref, ...(m.text && text(m.text) ? [text(m.text)] : []))
     }
     if (m.do === 'goalgive') { // mục tiêu AI gộp: vào plan trước, rồi giao như mọi mục khác
-      const a = await o.pickAgent('New Task: Which Agent?'); if (!a) return
-      return this.work('Starting…', async () => { const ref = (await this.idev('sweep', 'goal', m.id, String(m.n))).trim(); await o.idev(o.at('task', p, a, '--plan', ref, '-'), ''); await o.refresh() })
+      const a = await o.pickAgent(tr('New Task: Which Agent?'), '', true); if (!a) return
+      return this.work(tr('Starting…'), async () => { const ref = (await this.idev('sweep', 'goal', m.id, String(m.n))).trim(); await o.idev(o.at('task', p, a, '--plan', ref, '-'), ''); await o.refresh() })
     }
     if (m.do === 'report') return this.report(m.kind, m.files)
     if (m.do === 'file') return chat.openFile({ host: p.host, path: p.path }, m.path, m.line)
     if (m.do === 'done' || m.do === 'undo') return call(m.do, m.ref)
     if (['note', 'must', 'check', 'add'].includes(m.do)) return text(m.text) && call(m.do, m.ref, text(m.text))
     if (m.do === 'goal') {
-      const cmd = await vscode.window.showInputBox({ title: 'Command That Checks This', prompt: m.text, placeHolder: 'npm test -- auth', ignoreFocusOut: true }); return cmd && text(cmd) && call('check', `${m.ref}@${m.n}`, text(cmd))
+      const cmd = await vscode.window.showInputBox({ title: tr('Command That Checks This'), prompt: m.text, placeHolder: tr('npm test -- auth'), ignoreFocusOut: true }); return cmd && text(cmd) && call('check', `${m.ref}@${m.n}`, text(cmd))
     }
-    if (m.do === 'answer') return text(m.text) && this.work('Sending your answer…', async () => { await this.idev('answer', m.ref, text(m.text)); await o.refresh() })
+    if (m.do === 'answer') return text(m.text) && this.work(tr('Sending your answer…'), async () => { await this.idev('answer', m.ref, text(m.text)); await o.refresh() })
     if (m.do === 'give') {
-      const a = await o.pickAgent('New Task: Which Agent?'); if (!a) return
-      const note = await vscode.window.showInputBox({ title: `Give to ${chat.AGENTS[a]}: ${m.title}`, prompt: 'Anything to add? It already gets the item, its conditions and its decisions. Leave empty to start.', ignoreFocusOut: true }); if (note === undefined) return
-      return this.work('Starting…', async () => { await o.idev(o.at('task', p, a, '--plan', m.ref, '-'), note); await o.refresh() })
+      const a = await o.pickAgent(tr('New Task: Which Agent?'), '', true); if (!a) return
+      const note = await vscode.window.showInputBox({ title: tr('Give to {0}: {1}', chat.AGENTS[a], m.title), prompt: tr('Anything to add? It already gets the item, its conditions and its decisions. Leave empty to start.'), ignoreFocusOut: true }); if (note === undefined) return
+      return this.work(tr('Starting…'), async () => { await o.idev(o.at('task', p, a, '--plan', m.ref, '-'), note); await o.refresh() })
     }
-    if (m.do === 'prove') return this.work('Running checks on today\'s code…', () => this.idev('prove', ...(m.ref ? [m.ref] : [])).catch(e => { if (!e.text?.trim()) throw e }))
+    if (m.do === 'prove') return this.work(tr("Running checks on today's code…"), () => this.idev('prove', ...(m.ref ? [m.ref] : [])).catch(e => { if (!e.text?.trim()) throw e }))
     if (m.do === 'challenge') {
-      const a = await vscode.window.showQuickPick([{ label: 'Whoever Did Not Write It', k: '' }, ...Object.entries(chat.AGENTS).map(([k, label]) => ({ label, k }))], { title: 'Challenge: Which AI?', placeHolder: 'It only reads. Uses one turn of that plan\'s quota.' }); if (!a) return
-      return this.work('An independent AI is trying to refute what is claimed as done. This can take several minutes…', () => this.idev('challenge', ...(a.k ? [a.k] : []), ...(m.ref ? [m.ref] : [])))
+      const a = await vscode.window.showQuickPick([{ label: tr('Whoever Did Not Write It'), k: '' }, ...Object.entries(chat.AGENTS).map(([k, label]) => ({ label, k }))], { title: tr('Challenge: Which AI?'), placeHolder: tr("It only reads. Uses one turn of that plan's quota.") }); if (!a) return
+      return this.work(tr('An independent AI is trying to refute what is claimed as done. This can take several minutes…'), () => this.idev('challenge', ...(a.k ? [a.k] : []), ...(m.ref ? [m.ref] : [])))
     }
+    if (m.do === 'loopholes') {
+      const a = await vscode.window.showQuickPick([{ label: tr('Let iDev Choose'), k: '' }, ...Object.entries(chat.AGENTS).map(([k, label]) => ({ label, k }))], { title: tr('Find Loopholes: Which AI?'), placeHolder: tr("It only reads. Uses one turn of that plan's quota.") }); if (!a) return
+      return this.work(tr('An AI is looking for wrong results that the conditions would pass. This can take several minutes…'), () => this.idev('loopholes', ...(a.k ? [a.k] : []), ...(m.ref ? [m.ref] : [])))
+    }
+    if (m.do === 'hole') return ['take', 'skip'].includes(m.op) && call(m.op, m.id, String(m.n), ...(m.op === 'take' && m.text && text(m.text) ? [text(m.text)] : []))
     if (m.do === 'task') { // View Changes, Review, Merge…: đúng các lệnh của cây bên trái
       if (!['show', 'diff', 'check', 'review', 'merge', 'reply', 'stop', 'drop'].includes(m.op)) return
-      const t = o.tasks().find(t => t.host === p.host && t.id === m.id); if (!t) throw new Error('That task was cleaned up. Its evidence is still listed here.')
+      const t = o.tasks().find(t => t.host === p.host && t.id === m.id); if (!t) throw new Error(tr('That task was cleaned up. Its evidence is still listed here.'))
       await vscode.commands.executeCommand('idev.' + m.op, { data: t })
       return this.load()
     }

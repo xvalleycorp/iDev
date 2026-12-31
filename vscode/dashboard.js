@@ -1,19 +1,16 @@
 // Overview Dashboard: một màn hình tổng quan gom Hosts, AI Quotas (Claude + Antigravity), Projects/Plans và Tasks/Challenges.
 const vscode = require('vscode')
-const crypto = require('crypto')
+const words = require('./words')
+const { tr } = words
 
 let ctx, o, tab = null
 
 class Dashboard {
   constructor(panel) {
     this.panel = panel; tab = this
-    const w = panel.webview, media = vscode.Uri.joinPath(ctx.extensionUri, 'media'), at = f => w.asWebviewUri(vscode.Uri.joinPath(media, f)), nonce = crypto.randomBytes(16).toString('hex')
-    w.options = { enableScripts: true, localResourceRoots: [media] }
-    panel.title = 'iDev Overview'
+    const w = panel.webview, media = vscode.Uri.joinPath(ctx.extensionUri, 'media')
     panel.iconPath = vscode.Uri.joinPath(media, 'icon.png')
-    w.html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${w.cspSource}; script-src 'nonce-${nonce}'">
-<link rel="stylesheet" href="${at('plan.css')}"><link rel="stylesheet" href="${at('dashboard.css')}"></head><body><script nonce="${nonce}" src="${at('dashboard.js')}"></script></body></html>`
+    words.page(panel, media, { css: ['plan.css', 'dashboard.css'], js: ['dashboard.js'], name: () => { panel.title = tr('iDev Overview') } })
     w.onDidReceiveMessage(m => this.take(m).catch(e => o.out.appendLine(e.stack || String(e))))
     panel.onDidDispose(() => { if (tab === this) tab = null })
   }

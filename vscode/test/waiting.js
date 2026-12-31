@@ -20,6 +20,8 @@ exports.run = async () => {
     await send('chào'); await until(() => now()?.state === 'idle' && posts.some(m => m.ev === 'usage'), 8000); await nap(400)
     const got = await ask('foot:'); check('the badge, the short model name and the context ring are in the message bar, none in the header', got === 'C|Claude Code|Model A|42%|42 100|Hybrid,Favorite,New Session', got); await ask('6-ring')
     check('the ring opens context stats and compacts on Compact Now', await ask('web:42%') === 'yes' && await until(() => ask('web:Compact Now').then(x => x === 'yes'), 5000) && await until(() => posts.some(m => m.ev === 'event' && m.e?.t === 'user' && m.e.text === '/compact'), 5000)); await until(() => now()?.state === 'idle', 5000)
+    { const plain = await ask('tab:'); check('without a suggestion the box names the agent, and Tab leaves it empty', plain === 'Message Claude Code|', plain)
+      await send('đoán'); await until(() => now()?.guess, 8000); await nap(400); await ask('6b-guess'); const got = await ask('tab:'); check('Tab takes the suggested message, and does not send it', got === 'Ừ, sửa đi   ⇥ Tab|Ừ, sửa đi' && now().state === 'idle', got) }
     for (const x of ['slow: đọc phần đặt lịch', 'Thêm test cho giờ khám trùng nhau, rồi chạy lại toàn bộ bài thử của phần đặt lịch và báo số bài hỏng', 'Đổi tên hàm', 'Viết ghi chú']) await send(x)
     await nap(900); await ask('2-queue')
     check('a queued message opens for editing', await ask('web:Edit') === 'yes'); await nap(500); await ask('3-edit')

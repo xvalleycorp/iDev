@@ -1,5 +1,5 @@
 // Visual Report Viewer. Render an toàn bằng markdown-it (html: false).
-const api = acquireVsCodeApi()
+const api = acquireVsCodeApi(), { tr } = L10N
 const el = (tag, cls, ...kids) => { const n = document.createElement(tag); if (cls) n.className = cls; n.append(...kids.filter(k => k != null && k !== '')); return n }
 const button = (text, cls, f) => { const b = el('button', cls, text); b.type = 'button'; b.onclick = f; return b }
 const post = (what, more) => api.postMessage({ do: what, ...more })
@@ -19,7 +19,7 @@ function linkifyPaths(root, canOpen) {
     if (mm && (mm[1].includes('/') || mm[2])) {
       refs++
       c.classList.add('path')
-      c.title = `Open ${mm[1]}${mm[2] ? ':' + mm[2] : ''}`
+      c.title = tr('Open {0}{1}', mm[1], mm[2] ? ':' + mm[2] : '')
       c.onclick = () => post('file', { file: mm[1], line: Number(mm[2] || 1) })
     }
   }
@@ -108,18 +108,18 @@ function render(m) {
   const sevHigh = (raw.match(/\b(critical|high|serious)\b/gi) || []).length
   const sevMed = (raw.match(/\b(medium|moderate|warning)\b/gi) || []).length
   const stats = el('div', 'rep-stats',
-    ...(verdict ? [el('div', `rep-stat ${verdict.toLowerCase()}`, el('b', '', verdict), el('span', '', 'Verdict'))] : []),
-    el('div', 'rep-stat', el('b', '', `${mins}m`), el('span', '', `${words.toLocaleString('en')} words`)),
-    ...(sections.length ? [el('div', 'rep-stat', el('b', '', String(sections.length)), el('span', '', 'Sections'))] : []),
-    ...(fileRefs ? [el('div', 'rep-stat', el('b', '', String(fileRefs)), el('span', '', 'Code links'))] : []),
-    ...(sevHigh ? [el('div', 'rep-stat fail', el('b', '', String(sevHigh)), el('span', '', 'High / Critical mentions'))] : []),
-    ...(sevMed ? [el('div', 'rep-stat unsure', el('b', '', String(sevMed)), el('span', '', 'Medium / Warning mentions'))] : []))
+    ...(verdict ? [el('div', `rep-stat ${verdict.toLowerCase()}`, el('b', '', verdict), el('span', '', tr('Verdict')))] : []),
+    el('div', 'rep-stat', el('b', '', `${mins}m`), el('span', '', tr('{0} words', words.toLocaleString(L10N.locale())))),
+    ...(sections.length ? [el('div', 'rep-stat', el('b', '', String(sections.length)), el('span', '', tr('Sections')))] : []),
+    ...(fileRefs ? [el('div', 'rep-stat', el('b', '', String(fileRefs)), el('span', '', tr('Code links')))] : []),
+    ...(sevHigh ? [el('div', 'rep-stat fail', el('b', '', String(sevHigh)), el('span', '', tr('High / Critical mentions')))] : []),
+    ...(sevMed ? [el('div', 'rep-stat unsure', el('b', '', String(sevMed)), el('span', '', tr('Medium / Warning mentions')))] : []))
 
   let allOpen = true
-  const toggleBtn = secDetails.length >= 2 ? button('Collapse All', 'small quiet', () => {
+  const toggleBtn = secDetails.length >= 2 ? button(tr('Collapse All'), 'small quiet', () => {
     allOpen = !allOpen
     for (const d of secDetails) d.open = allOpen
-    toggleBtn.textContent = allOpen ? 'Collapse All' : 'Expand All'
+    toggleBtn.textContent = allOpen ? tr('Collapse All') : tr('Expand All')
   }) : ''
 
   const toc = secDetails.length >= 2 ? el('nav', 'toc',
@@ -133,14 +133,14 @@ function render(m) {
     el('header', '',
       el('div', '',
         el('div', 'meta',
-          el('span', 'badge', m.kind || 'AI Report'),
+          el('span', 'badge', m.kind || tr('AI Report')),
           verdict ? el('span', `badge ${verdict.toLowerCase()}`, `VERDICT: ${verdict}`) : '',
-          m.project ? el('span', 'soft', `${m.project.name} on ${m.project.host}`) : ''),
-        el('h1', '', (m.title || 'Report').replace(/\.md$/i, ''))),
+          m.project ? el('span', 'soft', tr('{0} on {1}', m.project.name, m.project.host)) : ''),
+        el('h1', '', (m.title || tr('Report')).replace(/\.md$/i, ''))),
       el('div', 'row',
-        m.project ? button('Open Plan', '', () => post('plan')) : '',
-        button('Copy Markdown', '', () => post('copy')),
-        button('Raw Markdown', 'quiet', () => post('raw')))),
+        m.project ? button(tr('Open Plan'), '', () => post('plan')) : '',
+        button(tr('Copy Markdown'), '', () => post('copy')),
+        button(tr('Raw Markdown'), 'quiet', () => post('raw')))),
     stats,
     toc,
     body)

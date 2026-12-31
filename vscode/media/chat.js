@@ -1,6 +1,6 @@
 // Khung chat chung cho Claude Code và Antigravity. Nội dung agent trả về không đáng tin: chỉ đưa vào DOM bằng
 // textContent hoặc qua markdown-it với html tắt; CSP chặn mọi thứ tải từ ngoài.
-const api = acquireVsCodeApi()
+const api = acquireVsCodeApi(), { tr, plural, heard } = L10N
 const el = (tag, cls, ...kids) => { const n = document.createElement(tag); if (cls) n.className = cls; n.append(...kids.filter(k => k != null)); return n }
 const button = (text, cls, f) => { const b = el('button', cls, text); b.type = 'button'; b.onclick = f; return b }
 const post = (what, more) => api.postMessage({ do: what, ...more })
@@ -11,7 +11,7 @@ const draw = (node, text) => {
   node.innerHTML = md.render(text)
   for (const p of node.querySelectorAll('pre')) {
     const box = el('div', 'code'); p.replaceWith(box)
-    box.append(p, button('Copy', 'quiet', e => { post('copy', { text: p.textContent }); e.target.textContent = 'Copied'; setTimeout(() => { e.target.textContent = 'Copy' }, 1200) }))
+    box.append(p, button(tr('Copy'), 'quiet', e => { post('copy', { text: p.textContent }); e.target.textContent = tr('Copied'); setTimeout(() => { e.target.textContent = tr('Copy') }, 1200) }))
   }
   for (const c of node.querySelectorAll(':not(pre) > code')) if (/^[\w@.~/ -]*[\w-]+\.[A-Za-z]\w{0,9}(:\d+)?(-\d+)?$/.test(c.textContent) && (c.textContent.includes('/') || /\.(js|jsx|ts|tsx|mjs|cjs|py|swift|md|json|ya?ml|toml|html|css|scss|sh|zsh|go|rs|java|kt|c|h|cpp|hpp|m|mm|rb|php|sql|txt|conf|env|plist|xml|vue|svelte|lock|cfg|ini|csv|log)(:|$)/i.test(c.textContent))) c.classList.add('path')
 }
@@ -20,12 +20,12 @@ const where = el('span', 'where'), log = el('div'), main = el('main'), foot = el
 const text = el('textarea'), bar = el('div'), picks = el('span'), shots = el('div'), menu = el('div'), offline = el('div'), send = button('', 'main icon', () => submit()), stop = button('', 'icon', () => post('cancel'))
 log.id = 'log'; foot.id = 'foot'; bar.id = 'bar'; shots.id = 'shots'; menu.id = 'menu'; offline.id = 'link'; menu.hidden = offline.hidden = queued.hidden = true
 // Mất nối: nói rõ đang chờ máy nào và vì sao. Lượt bị đứt vì máy khởi động lại: một nút để làm tiếp.
-const linkSays = el('span', 'says'), linkWhy = el('span', 'why'), again = button('Reconnect', 'main', () => { again.disabled = true; post('reconnect') }); offline.append(linkSays, linkWhy, el('span', 'gap'), again); offline.setAttribute('role', 'status')
-const cut = el('div', '', el('span', '', 'The last turn did not finish.'), el('span', 'gap'), button('Resume', 'main', e => { e.target.disabled = true; post('resume') })); cut.id = 'cut'; cut.hidden = true
-text.rows = 1; text.setAttribute('aria-label', 'Message')
+const linkSays = el('span', 'says'), linkWhy = el('span', 'why'), again = button(tr('Reconnect'), 'main', () => { again.disabled = true; post('reconnect') }); offline.append(linkSays, linkWhy, el('span', 'gap'), again); offline.setAttribute('role', 'status')
+const cut = el('div', '', el('span', '', tr('The last turn did not finish.')), el('span', 'gap'), button(tr('Resume'), 'main', e => { e.target.disabled = true; post('resume') })); cut.id = 'cut'; cut.hidden = true
+text.rows = 1; text.setAttribute('aria-label', tr('Message'))
 const icon = d => { const n = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS(n.namespaceURI, 'path'); n.setAttribute('viewBox', '0 0 16 16'); n.setAttribute('aria-hidden', 'true'); p.setAttribute('d', d); n.append(p); return n }
 const named = (b, name, tip = name) => { b.title = tip; b.setAttribute('aria-label', name) }
-send.append(icon('M8 13V3.5M3.8 7.5 8 3.3l4.2 4.2')); stop.append(icon('M4.5 4.5h7v7h-7z')); stop.classList.add('stop'); named(send, 'Send'); named(stop, 'Stop', 'Stop (Esc)')
+send.append(icon('M8 13V3.5M3.8 7.5 8 3.3l4.2 4.2')); stop.append(icon('M4.5 4.5h7v7h-7z')); stop.classList.add('stop'); named(send, tr('Send')); named(stop, tr('Stop'), tr('Stop (Esc)'))
 const box = el('div', '', shots, text, bar); box.id = 'box'
 // Màu khiên theo mức tự chủ, để nhận ra cả khi tên chế độ bị ẩn vì chật: chỉ lập kế hoạch, hỏi từng việc, tự sửa tệp, tự động, bỏ mọi câu hỏi.
 const level = v => /bypass|yolo|dangerous/i.test(v) ? 'free' : /plan/i.test(v) ? 'plan' : /accept.?edits/i.test(v) ? 'edits' : /auto|dont.?ask/i.test(v) ? 'auto' : /default|manual|ask/i.test(v) ? 'asks' : ''
@@ -34,27 +34,38 @@ const modeName = el('span'), mode = button('', 'mode', () => modes.hidden ? show
 modes.setAttribute('role', 'menu'); mode.setAttribute('aria-haspopup', 'menu')
 // Vòng tròn cho biết ngữ cảnh đã đầy bao nhiêu; bấm vào mở bảng thống kê context kiểu Claude và cấu hình AutoCompact.
 const full100 = el('span'), compact = button('', 'ring', () => ctxPop.hidden ? openContext() : hideContext()), who = el('span', 'who')
-const ctxPop = el('div'); ctxPop.id = 'ctx-pop'; ctxPop.hidden = true; ctxPop.setAttribute('role', 'dialog'); ctxPop.setAttribute('aria-label', 'Context usage and AutoCompact')
+const ctxPop = el('div'); ctxPop.id = 'ctx-pop'; ctxPop.hidden = true; ctxPop.setAttribute('role', 'dialog'); ctxPop.setAttribute('aria-label', tr('Context usage and AutoCompact'))
 compact.setAttribute('aria-haspopup', 'dialog'); compact.setAttribute('aria-expanded', 'false')
 { const s = icon(''), c = cls => { const n = document.createElementNS(s.namespaceURI, 'circle'); for (const [k, v] of Object.entries({ class: cls, cx: 8, cy: 8, r: 6, pathLength: 100 })) n.setAttribute(k, v); return n }; s.replaceChildren(c('track'), c('arc')); compact.append(s, full100) }
 who.setAttribute('role', 'img')
 picks.id = 'picks'; bar.append(who, picks, el('span', 'gap'), compact, mode, stop, send) // một hàng duy nhất: chật thì tên dài bị cắt, không xuống dòng
 main.append(log)
 const unsent = el('ul', 'queued unsent'); unsent.hidden = true
-foot.append(asks, cut, queued, unsent, menu, modes, ctxPop, box)
+// Gợi ý model trước tin đầu tiên. Bấm thì đổi, không bấm thì cứ gửi như thường.
+const hint = el('div'), hintSays = el('span', 'says'), hintUse = button('', '', () => { const x = hint.pick; done(); post('suggested', { model: x.model, effort: x.effort }); text.focus() }), hintKeep = button('', 'quiet', () => { done(); text.focus() })
+const done = () => { hint.over = true; hint.hidden = true }
+hint.id = 'hint'; hint.hidden = true; hintSays.setAttribute('role', 'status'); hint.append(hintSays, el('span', 'acts', hintUse, hintKeep))
+function advise() {
+  const first = S && S.suggests && S.chat.agent === 'claude' && S.state === 'idle' && !held.length && !S.queue?.length && !S.events.some(e => e.t === 'user')
+  const x = first && !hint.over ? window.suggest(text.value, S.options) : null
+  hint.pick = x; hint.hidden = !x; if (!x) return
+  if (hintSays.textContent !== x.why) hintSays.textContent = x.why
+  hintUse.textContent = tr('Use {0}, {1}', x.name, x.effort); hintKeep.textContent = tr('Keep {0}', x.now[0].toUpperCase() + x.now.slice(1))
+}
+foot.append(asks, cut, queued, unsent, menu, modes, ctxPop, hint, box)
 // Đánh dấu session để mở nhanh từ nhóm Favorites trên cây, ngang hàng với các máy.
-const fav = button('', 'quiet fav', () => post('star', { on: fav.getAttribute('aria-pressed') !== 'true' })); fav.append(icon('M8 1.9l1.9 3.9 4.2.6-3 3 .7 4.2L8 11.6l-3.8 2 .7-4.2-3-3 4.2-.6z'), 'Favorite'); fav.disabled = true
-const starred = on => { fav.disabled = false; fav.setAttribute('aria-pressed', String(on)); fav.title = on ? 'Remove from Favorites' : 'Add to Favorites, at the top of the iDev panel' }
+const fav = button('', 'quiet fav', () => post('star', { on: fav.getAttribute('aria-pressed') !== 'true' })); fav.append(icon('M8 1.9l1.9 3.9 4.2.6-3 3 .7 4.2L8 11.6l-3.8 2 .7-4.2-3-3 4.2-.6z'), tr('Favorite')); fav.disabled = true
+const starred = on => { fav.disabled = false; fav.setAttribute('aria-pressed', String(on)); fav.title = on ? tr('Remove from Favorites') : tr('Add to Favorites, at the top of the iDev panel') }
 const AGENT_LABEL = { claude: 'Claude Code', agy: 'Antigravity', codex: 'Codex' }
 const agentPick = el('select', 'agent-pick')
-agentPick.setAttribute('aria-label', 'Switch agent')
-agentPick.title = 'Switch agent in this session (keeps history and sends a context summary). Works even while a turn is running.'
+agentPick.setAttribute('aria-label', tr('Switch agent'))
+agentPick.title = tr('Switch agent in this session (keeps history and sends a context summary). Works even while a turn is running.')
 agentPick.onchange = () => {
   if (!S || !agentPick.value || agentPick.value === S.chat.agent) return
   post('switchAgent', { agent: agentPick.value })
 }
-const hybridBtn = button('Hybrid', 'quiet hybrid', () => { if (!S) return; post('hybrid', { on: hybridBtn.getAttribute('aria-pressed') !== 'true' }) }); hybridBtn.disabled = true; hybridBtn.title = 'Hybrid Auto: automatically switch to another installed agent if one hits a quota or auth limit. Prefix a message with /claude, /agy, or /codex to route one turn.'
-document.body.append(el('header', '', where, el('span', 'gap'), hybridBtn, agentPick, fav, button('New Session', 'quiet', () => post('new'))), offline, main, foot)
+const hybridBtn = button(tr('Hybrid'), 'quiet hybrid', () => { if (!S) return; post('hybrid', { on: hybridBtn.getAttribute('aria-pressed') !== 'true' }) }); hybridBtn.disabled = true; hybridBtn.title = tr('Hybrid Auto: automatically switch to another installed agent if one hits a quota or auth limit. Prefix a message with /claude, /agy, or /codex to route one turn.')
+document.body.append(el('header', '', where, el('span', 'gap'), hybridBtn, agentPick, fav, button(tr('New Session'), 'quiet', () => post('new'))), offline, main, foot)
 
 let S = null, nodes = [], images = [], wants = new Map(), pin = true
 const keep = more => api.setState({ ...api.getState(), ...more })
@@ -84,21 +95,21 @@ const lines = (a, b) => { // so dòng gọn: bỏ đầu và đuôi giống nhau
 const short = p => S && p.startsWith(S.chat.path + '/') ? p.slice(S.chat.path.length + 1) : p
 
 const MAKE = {
-  user: e => el('div', 'user', e.text || '', e.images ? `${e.text ? '\n' : ''}[${e.images} image${e.images > 1 ? 's' : ''}]` : ''),
+  user: e => el('div', 'user', e.text || '', e.images ? `${e.text ? '\n' : ''}[${plural(e.images, 'image')}]` : ''),
   note: e => el('div', 'note', e.text),
-  error: e => el('div', 'error', e.text, e.signin ? el('div', 'row', button('Sign In', 'main', () => post('signin'))) : null),
-  app: e => el('div', 'note', `${e.path.split('/').pop()} is ready. `, button('Run Here', 'main', () => post('run', { path: e.path }))),
+  error: e => el('div', 'error', e.text, e.signin ? el('div', 'row', button(tr('Sign In'), 'main', () => post('signin'))) : null),
+  app: e => el('div', 'note', tr('{0} is ready. ', e.path.split('/').pop()), button(tr('Run Here'), 'main', () => post('run', { path: e.path }))),
   say: e => { const n = el('div', 'md'); draw(n, e.text); return n },
-  think: (e, old) => { const n = el('details', 'think', el('summary', '', 'Thinking')), b = el('div', 'md'); draw(b, e.text); n.append(b); n.open = old?.open || false; return n },
+  think: (e, old) => { const n = el('details', 'think', el('summary', '', tr('Thinking'))), b = el('div', 'md'); draw(b, e.text); n.append(b); n.open = old?.open || false; return n },
   plan: e => el('div', 'plan', ...e.entries.map(x => el('div', x.status, el('span', '', { completed: '✓', in_progress: '→' }[x.status] || '○'), el('span', '', x.text)))),
   tool: (e, old) => {
-    const diffs = e.diffs.map(d => ({ ...d, ...lines(d.old, d.new) })), title = e.kind === 'edit' && diffs.length ? diffs.map(d => short(d.path)).join(', ') : e.title || e.kind || 'Tool'
-    const n = el('details', 'tool ' + e.status, el('summary', '', el('span', 'dot'), el('span', '', { execute: 'Run', edit: 'Edit', read: 'Read', search: 'Search', fetch: 'Fetch', delete: 'Delete', move: 'Move', think: 'Agent' }[e.kind] || 'Tool'), el('span', 'name', title.split('\n')[0]),
-      diffs.length ? el('span', 'count', `+${diffs.reduce((s, d) => s + d.add, 0)} −${diffs.reduce((s, d) => s + d.del, 0)}`) : null, e.status === 'stopped' ? el('span', 'count', 'stopped') : null))
+    const diffs = e.diffs.map(d => ({ ...d, ...lines(d.old, d.new) })), title = e.kind === 'edit' && diffs.length ? diffs.map(d => short(d.path)).join(', ') : e.title || e.kind || tr('Tool')
+    const n = el('details', 'tool ' + e.status, el('summary', '', el('span', 'dot'), el('span', '', { execute: tr('Run'), edit: tr('Edit'), read: tr('Read'), search: tr('Search'), fetch: tr('Fetch'), delete: tr('Delete'), move: tr('Move'), think: tr('Agent') }[e.kind] || tr('Tool')), el('span', 'name', title.split('\n')[0]),
+      diffs.length ? el('span', 'count', `+${diffs.reduce((s, d) => s + d.add, 0)} −${diffs.reduce((s, d) => s + d.del, 0)}`) : null, e.status === 'stopped' ? el('span', 'count', tr('stopped')) : null))
     const fill = () => {
       if (n.querySelector('.body')) return
       const b = el('div', 'body')
-      for (const d of diffs) b.append(button(short(d.path), 'file', () => post('file', { path: d.path })), el('pre', 'diff', ...d.all.slice(0, 600).map(([m, l]) => el('div', m === '+' ? 'add' : m === '-' ? 'del' : '', m + ' ' + l)), d.all.length > 600 ? el('div', 'cut', `… ${d.all.length - 600} more lines`) : null))
+      for (const d of diffs) b.append(button(short(d.path), 'file', () => post('file', { path: d.path })), el('pre', 'diff', ...d.all.slice(0, 600).map(([m, l]) => el('div', m === '+' ? 'add' : m === '-' ? 'del' : '', m + ' ' + l)), d.all.length > 600 ? el('div', 'cut', tr('… {0} more lines', d.all.length - 600)) : null))
       if (!diffs.length) {
         for (const a of e.at || []) if (a.path) b.append(button(short(a.path) + (a.line ? ':' + a.line : ''), 'file', () => post('file', { path: a.path, line: a.line })))
         if (e.input && e.input !== '{}') b.append(el('pre', '', e.input))
@@ -121,7 +132,7 @@ function put(i, e) {
   nodes[i] = n
 }
 
-const busy = el('div', 'busy', el('i'), el('span', '', 'Working…'))
+const busy = el('div', 'busy', el('i'), el('span', '', tr('Working…')))
 
 function later(i) { // gộp các mẩu chữ tới dồn dập vào một lần vẽ
   if (wants.has(i)) return
@@ -133,13 +144,13 @@ main.addEventListener('scroll', () => { pin = main.scrollHeight - main.scrollTop
 new ResizeObserver(down).observe(log)
 
 function full(m) {
+  if (S?.id !== m.id) hint.over = false
   S = m; nodes = []; fixing = null; queued.sig = ''; keep({ host: m.host, id: m.id })
   log.replaceChildren(busy)
-  if (!m.events.length) log.insertBefore(el('div', 'empty', `${m.agentName} in ${m.chat.project} on ${m.host}`), busy)
+  if (!m.events.length) log.insertBefore(el('div', 'empty', tr('{0} in {1} on {2}', m.agentName, m.chat.project, m.host)), busy)
   m.events.forEach((e, i) => put(i, e))
   where.replaceChildren(el('b', '', m.chat.project), ` · ${m.agentName} · ${m.host}`)
   who.className = `who ${m.chat.agent}`; who.textContent = m.agentName[0]; who.title = m.agentName; who.setAttribute('aria-label', m.agentName)
-  text.placeholder = `Message ${m.agentName}. /claude, /agy, /codex to route, @ for files`
   starred(!!m.chat.star); offline.hidden = true; pin = true; for (const x of held) push(x) // vừa nối lại: gửi nốt những tin còn giữ
   if (m.focus) text.focus() // chỉ khi chủ vừa mở, đừng giành con trỏ lúc VS Code khôi phục tab
   state({ ...m, state: m.chat.state }); usage(m.usage); down()
@@ -150,8 +161,8 @@ function usage(u) {
   const ac = S.autocompact
   full100.textContent = p === null ? '' : `${p}%`; compact.classList.toggle('high', p >= (ac?.enabled ? ac.threshold : 80))
   compact.querySelector('.arc').setAttribute('stroke-dasharray', `${Math.min(p || 0, 100)} 100`)
-  const acTip = ac ? ` · AutoCompact ${ac.enabled ? `ON (${ac.threshold}%)` : 'OFF'}` : ''
-  named(compact, p === null ? 'Context' : `Context ${p}% full`, (p === null ? 'Context usage' : `Context ${p}% full: ${u.used.toLocaleString()} of ${u.size.toLocaleString()} tokens`) + acTip + '. Click for breakdown and AutoCompact settings')
+  const acTip = ac ? tr(' · AutoCompact {0}', ac.enabled ? tr('ON ({0}%)', ac.threshold) : 'OFF') : ''
+  named(compact, p === null ? tr('Context') : tr('Context {0}% full', p), (p === null ? tr('Context usage') : tr('Context {0}% full: {1} of {2} tokens', p, u.used.toLocaleString(L10N.locale()), u.size.toLocaleString(L10N.locale()))) + acTip + tr('. Click for breakdown and AutoCompact settings'))
   if (!ctxPop.hidden) post('context')
 }
 
@@ -178,10 +189,10 @@ function localContextFallback() {
     agent: S?.chat?.agent || 'claude',
     model: picks.querySelector('.model')?.selectedOptions?.[0]?.text || '',
     categories: [
-      { id: 'system', label: 'System & tools', tokens: sys, color: 'system' },
-      { id: 'messages', label: 'Messages', tokens: msg, color: 'messages', detail: turns ? `${turns} turn${turns === 1 ? '' : 's'}` : '' },
-      { id: 'tools', label: 'Tool calls & outputs', tokens: tools, color: 'tools', detail: calls ? `${calls} call${calls === 1 ? '' : 's'}` : '' },
-      ...(think > 0 ? [{ id: 'thinking', label: 'Thinking', tokens: think, color: 'thinking' }] : []),
+      { id: 'system', label: tr('System & tools'), tokens: sys, color: 'system' },
+      { id: 'messages', label: tr('Messages'), tokens: msg, color: 'messages', detail: turns ? plural(turns, 'turn') : '' },
+      { id: 'tools', label: tr('Tool calls & outputs'), tokens: tools, color: 'tools', detail: calls ? plural(calls, 'call') : '' },
+      ...(think > 0 ? [{ id: 'thinking', label: tr('Thinking'), tokens: think, color: 'thinking' }] : []),
     ],
     memoryFiles: [], buffer, free, turns, toolCalls: calls, compactions: 0, autocompact: ac,
   }
@@ -210,9 +221,9 @@ function paintContext(d) {
   // Lưới 50 ô (25 × 2, mỗi ô = 2% cửa sổ ngữ cảnh) kiểu lệnh /context của Claude Code
   const CELLS = 50
   const slices = [
-    ...cats.filter(c => c.tokens > 0).map(c => ({ cls: c.color, label: `${c.label}: ${fmtTok(c.tokens)} (${fmtPct(c.tokens, size)})`, tokens: c.tokens })),
-    ...(buf > 0 ? [{ cls: 'buffer', label: `Autocompact buffer: ${fmtTok(buf)} (${fmtPct(buf, size)})`, tokens: buf }] : []),
-    { cls: 'free', label: `Free space: ${fmtTok(free)} (${fmtPct(free, size)})`, tokens: free },
+    ...cats.filter(c => c.tokens > 0).map(c => ({ cls: c.color, label: `${heard(c.label)}: ${fmtTok(c.tokens)} (${fmtPct(c.tokens, size)})`, tokens: c.tokens })),
+    ...(buf > 0 ? [{ cls: 'buffer', label: tr('Autocompact buffer: {0} ({1})', fmtTok(buf), fmtPct(buf, size)), tokens: buf }] : []),
+    { cls: 'free', label: tr('Free space: {0} ({1})', fmtTok(free), fmtPct(free, size)), tokens: free },
   ]
   const rawCounts = slices.map(s => s.tokens > 0 ? (s.tokens / size * CELLS) : 0)
   const counts = rawCounts.map(v => Math.floor(v))
@@ -233,7 +244,7 @@ function paintContext(d) {
     el('span', 'ctx-pct soft', fmtPct(tokens, size)))
 
   const memDetails = d.memoryFiles?.length ? el('details', 'ctx-files',
-    el('summary', 'soft', `Memory & rules files (${d.memoryFiles.length})`),
+    el('summary', 'soft', tr('Memory & rules files ({0})', d.memoryFiles.length)),
     el('ul', '', ...d.memoryFiles.map(f => el('li', '', el('code', '', f.name), el('span', 'soft', fmtTok(f.tokens)))))) : null
 
   // Điều khiển AutoCompact
@@ -243,10 +254,10 @@ function paintContext(d) {
     paintContext({ ...d, autocompact: next, buffer: nextBuf, free: Math.max(0, size - used - nextBuf) })
     post('autocompact', { enabled: next.enabled, threshold: next.threshold, scope: next.scope })
   }
-  const toggle = el('input'); toggle.type = 'checkbox'; toggle.checked = !!ac.enabled; toggle.setAttribute('aria-label', 'Enable AutoCompact')
+  const toggle = el('input'); toggle.type = 'checkbox'; toggle.checked = !!ac.enabled; toggle.setAttribute('aria-label', tr('Enable AutoCompact'))
   toggle.onchange = () => saveAc(toggle.checked, ac.threshold, ac.scope)
   const slider = el('input'); slider.type = 'range'; slider.min = '50'; slider.max = '95'; slider.step = '5'; slider.value = String(ac.threshold)
-  slider.setAttribute('aria-label', 'AutoCompact threshold percentage')
+  slider.setAttribute('aria-label', tr('AutoCompact threshold percentage'))
   const thrVal = el('b', 'ctx-thr-num', `${ac.threshold}%`)
   slider.oninput = () => { thrVal.textContent = `${slider.value}%` }
   slider.onchange = () => saveAc(ac.enabled, Number(slider.value), ac.scope)
@@ -257,13 +268,13 @@ function paintContext(d) {
   }))
 
   const scopeBar = el('div', 'ctx-scope',
-    button('Host default', `ctx-chip${ac.scope !== 'session' ? ' on' : ''}`, () => saveAc(ac.enabled, ac.threshold, 'host')),
-    button('This session', `ctx-chip${ac.scope === 'session' ? ' on' : ''}`, () => saveAc(ac.enabled, ac.threshold, 'session')),
-    el('span', 'soft', ac.scope === 'session' ? 'Override for this session only' : ac.claudeSynced ? 'Synced with Claude Code settings' : 'Applies to all sessions on this host'))
+    button(tr('Host default'), `ctx-chip${ac.scope !== 'session' ? ' on' : ''}`, () => saveAc(ac.enabled, ac.threshold, 'host')),
+    button(tr('This session'), `ctx-chip${ac.scope === 'session' ? ' on' : ''}`, () => saveAc(ac.enabled, ac.threshold, 'session')),
+    el('span', 'soft', ac.scope === 'session' ? tr('Override for this session only') : ac.claudeSynced ? tr('Synced with Claude Code settings') : tr('Applies to all sessions on this host')))
 
   const focusInput = el('input', 'ctx-focus')
-  focusInput.placeholder = 'Optional focus for /compact (e.g. keep API decisions)…'
-  focusInput.setAttribute('aria-label', 'Optional focus for compact')
+  focusInput.placeholder = tr('Optional focus for /compact (e.g. keep API decisions)…')
+  focusInput.setAttribute('aria-label', tr('Optional focus for compact'))
   const idle = S?.state === 'idle'
   const canCompact = idle && (S?.events?.length > 0)
   const runCompact = () => {
@@ -273,30 +284,30 @@ function paintContext(d) {
     give(f ? `/compact ${f}` : '/compact', [])
   }
   focusInput.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); runCompact() } else if (e.key === 'Escape') { e.stopPropagation(); hideContext(true) } }
-  const compactBtn = button('Compact Now', 'main', runCompact); compactBtn.disabled = !canCompact
+  const compactBtn = button(tr('Compact Now'), 'main', runCompact); compactBtn.disabled = !canCompact
 
   ctxPop.replaceChildren(
     el('div', 'ctx-head',
-      el('div', 'ctx-title', el('b', '', 'Context Usage'), d.model ? el('span', 'ctx-pill', d.model) : null, !d.exact ? el('span', 'ctx-pill soft', 'est.') : null),
+      el('div', 'ctx-title', el('b', '', tr('Context Usage')), d.model ? el('span', 'ctx-pill', d.model) : null, !d.exact ? el('span', 'ctx-pill soft', tr('est.')) : null),
       el('div', 'ctx-head-right',
         el('span', 'ctx-total', `${fmtTok(used)} / ${fmtTok(size)} (${d.pct != null ? `${d.pct}%` : fmtPct(used, size)})`),
         button('×', 'quiet ctx-close', () => hideContext(true)))),
     el('div', 'ctx-grid', ...cells),
     el('div', 'ctx-table',
-      ...cats.map(c => row(c.color, c.label, c.detail, c.tokens)),
-      ac.enabled ? row('buffer', 'Autocompact buffer', `reserved above ${ac.threshold}%`, buf) : null,
-      row('free', 'Free space', d.compactions ? `${d.compactions}× compacted` : '', free)),
+      ...cats.map(c => row(c.color, heard(c.label), heard(c.detail), c.tokens)),
+      ac.enabled ? row('buffer', tr('Autocompact buffer'), tr('reserved above {0}%', ac.threshold), buf) : null,
+      row('free', tr('Free space'), d.compactions ? tr('{0}× compacted', d.compactions) : '', free)),
     memDetails,
     el('div', 'ctx-ac',
       el('div', 'ctx-ac-head',
-        el('label', 'ctx-toggle', toggle, el('b', '', 'AutoCompact'), el('span', `ctx-pill ${ac.enabled ? 'on' : ''}`, ac.enabled ? `ON · at ${ac.threshold}%` : 'OFF')),
+        el('label', 'ctx-toggle', toggle, el('b', '', tr('AutoCompact')), el('span', `ctx-pill ${ac.enabled ? 'on' : ''}`, ac.enabled ? tr('ON · at {0}%', ac.threshold) : 'OFF')),
         ac.enabled ? presets : null),
-      ac.enabled ? el('div', 'ctx-slider-row', el('span', 'soft', 'Trigger threshold'), slider, thrVal) : null,
+      ac.enabled ? el('div', 'ctx-slider-row', el('span', 'soft', tr('Trigger threshold')), slider, thrVal) : null,
       scopeBar),
     el('div', 'ctx-foot',
       focusInput,
       compactBtn,
-      button('Refresh', 'quiet', () => post('context'))))
+      button(tr('Refresh'), 'quiet', () => post('context'))))
 }
 
 // Tin đang xếp hàng: sửa tại chỗ, xoá, hoặc gửi ngay. Hub giữ hàng; ở đây chỉ vẽ lại, và không vẽ đè lên dòng đang sửa.
@@ -305,22 +316,22 @@ const SIGN = { now: 'M8 13V3.5M3.8 7.5 8 3.3l4.2 4.2', edit: 'M3 13l.7-2.9 7.2-7
 const sign = (kind, name, tip, f) => { const b = button('', 'quiet sign', f); b.append(icon(SIGN[kind])); named(b, name, tip ? `${name}: ${tip}` : name); return b } // chỉ có hình, để dành chỗ cho chữ của tin
 const rowOf = q => {
   if (!q.key) return el('li', '', el('span', 'what', q)) // hub bản cũ, chưa kịp thay
-  const about = q.images ? `${q.images} image${q.images > 1 ? 's' : ''}` : '', act = (name, act, tip) => sign(act, name, tip, () => post('queue', { key: q.key, act }))
+  const about = q.images ? plural(q.images, 'image') : '', act = (name, act, tip) => sign(act, name, tip, () => post('queue', { key: q.key, act }))
   const idle = S.state === 'idle', soft = S.steer && !q.text.startsWith('/'), what = el('button', 'what', el('span', '', q.text || about), q.text && about ? el('span', 'more', ` ${about}`) : null)
-  what.type = 'button'; what.title = 'Edit'; what.onclick = () => fix(q)
-  return el('li', '', what, act(idle ? 'Send' : 'Send Now', 'now', idle ? '' : soft ? `${S.agentName} reads it at its next step, without stopping` : `Stops the current step, then ${S.agentName} starts on this`), sign('edit', 'Edit', '', () => fix(q)), act('Delete', 'drop', ''))
+  what.type = 'button'; what.title = tr('Edit'); what.onclick = () => fix(q)
+  return el('li', '', what, act(idle ? tr('Send') : tr('Send Now'), 'now', idle ? '' : soft ? tr('{0} reads it at its next step, without stopping', S.agentName) : tr('Stops the current step, then {0} starts on this', S.agentName)), sign('edit', tr('Edit'), '', () => fix(q)), act(tr('Delete'), 'drop', ''))
 }
 function fix(q) {
   if (fixing) return fixing.node.querySelector('textarea').focus()
   const t = el('textarea'), grow = () => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px' }
   const end = (act, text) => { fixing = null; post('queue', { key: q.key, act, text }); line(); (S.queue.length ? queued.querySelector('.what') : null)?.blur(); document.getElementById('box').querySelector('textarea').focus() }
   const save = () => { const v = t.value.trim(); if (v || q.images) { q.text = v; end('edit', v) } }
-  t.value = q.text; t.rows = 1; t.setAttribute('aria-label', 'Edit queued message'); t.oninput = grow
+  t.value = q.text; t.rows = 1; t.setAttribute('aria-label', tr('Edit queued message')); t.oninput = grow
   t.onkeydown = e => {
     if (e.isComposing || e.keyCode === 229) return
     if (e.key === 'Escape') { e.stopPropagation(); end('free') } else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); save() }
   }
-  fixing = { key: q.key, node: el('li', 'fix', t, el('div', 'row', button('Save', 'main', save), button('Cancel', '', () => end('free')))) }
+  fixing = { key: q.key, node: el('li', 'fix', t, el('div', 'row', button(tr('Save'), 'main', save), button(tr('Cancel'), '', () => end('free')))) }
   post('queue', { key: q.key, act: 'hold' }); line(); grow(); t.focus()
 }
 function line() {
@@ -329,7 +340,7 @@ function line() {
   queued.hidden = !q.length
   const sig = JSON.stringify([q, S.state === 'idle', S.steer, fixing?.key]); if (queued.sig === sig) return
   queued.sig = sig; const was = fixing?.node.contains(document.activeElement)
-  queued.replaceChildren(el('li', 'soft', S.state === 'idle' ? 'Not sent yet' : 'Sent when this turn ends'), ...q.map(x => fixing?.key === x.key ? fixing.node : rowOf(x)))
+  queued.replaceChildren(el('li', 'soft', S.state === 'idle' ? tr('Not sent yet') : tr('Sent when this turn ends')), ...q.map(x => fixing?.key === x.key ? fixing.node : rowOf(x)))
   if (was) fixing.node.querySelector('textarea').focus()
 }
 
@@ -341,7 +352,7 @@ function showModes() {
   const o = modeOf(); hide(); hideContext()
   modes.replaceChildren(...listOf(o).map(x => {
     const b = button('', loose(x.value) ? 'loose' : '', () => setMode(x.value)); b.append(shield(x.value), el('b', '', x.name), el('span', '', x.description || '')); b.setAttribute('role', 'menuitemradio'); b.setAttribute('aria-checked', String(x.value === o.currentValue)); return b
-  }), el('div', 'soft', `These are ${S.agentName}'s own modes. Shift+Tab in the message box switches between them.`))
+  }), el('div', 'soft', tr("These are {0}'s own modes. Shift+Tab in the message box switches between them.", S.agentName)))
   modes.hidden = false; mode.setAttribute('aria-expanded', 'true'); modes.querySelector('[aria-checked=true]')?.focus()
 }
 modes.addEventListener('keydown', e => {
@@ -352,7 +363,7 @@ modes.addEventListener('focusout', e => { if (!modes.contains(e.relatedTarget) &
 function paintMode() {
   const o = modeOf(); mode.hidden = !o; if (!o) return hideModes()
   const now = listOf(o).find(x => x.value === o.currentValue)
-  mode.querySelector('svg').setAttribute('class', `shield lv-${level(o.currentValue)}`); modeName.textContent = now?.name || o.currentValue; named(mode, `Mode: ${modeName.textContent}`, `${modeName.textContent}: ${now?.description || 'mode'} (Shift+Tab to switch)`); mode.classList.toggle('loose', loose(o.currentValue))
+  mode.querySelector('svg').setAttribute('class', `shield lv-${level(o.currentValue)}`); modeName.textContent = now?.name || o.currentValue; named(mode, tr('Mode: {0}', modeName.textContent), tr('{0}: {1} (Shift+Tab to switch)', modeName.textContent, now?.description || tr('mode'))); mode.classList.toggle('loose', loose(o.currentValue))
 }
 
 const ORDER = ['model', 'effort', 'thought_level', 'fast']
@@ -362,42 +373,46 @@ function paintAgent(agent, hybrid, agentsList) {
   if (agentPick.sig !== sig) {
     agentPick.sig = sig
     agentPick.replaceChildren(...list.map(a => {
-      const label = a.id === agent ? a.name : a.ready ? `Switch to ${a.name}` : `${a.name} (not installed)`
+      const label = a.id === agent ? a.name : a.ready ? tr('Switch to {0}', a.name) : tr('{0} (not installed)', a.name)
       const opt = new Option(label, a.id)
       opt.disabled = !a.ready && a.id !== agent
       return opt
     }))
     agentPick.value = agent
   }
-  agentPick.title = `Current agent: ${AGENT_LABEL[agent] || agent}. Select another agent to switch (keeps history & sends a context summary).`
+  agentPick.title = tr('Current agent: {0}. Select another agent to switch (keeps history & sends a context summary).', AGENT_LABEL[agent] || agent)
   agentPick.dataset.agent = agent
   agentPick.disabled = false
-  hybridBtn.disabled = false; hybridBtn.setAttribute('aria-pressed', String(!!hybrid)); hybridBtn.textContent = hybrid ? 'Hybrid: ON' : 'Hybrid'
+  hybridBtn.disabled = false; hybridBtn.setAttribute('aria-pressed', String(!!hybrid)); hybridBtn.textContent = hybrid ? tr('Hybrid: ON') : tr('Hybrid')
 }
+
+// Ô soạn trống thì gợi ý câu nên nhắn tiếp, do chính agent đoán (hiện chỉ Claude Code có). Tab hay mũi tên phải để lấy vào ô, sửa được rồi mới gửi.
+const ahead = () => S?.state === 'idle' && !S.asks?.length && !S.queue?.length && !held.length ? S.guess || '' : ''
+const invite = () => { const g = ahead(); text.placeholder = g ? `${g}   ⇥ Tab` : S.events.some(e => e.t === 'user') ? tr('Message {0}', S.agentName) : tr('Message {0}. @ adds a file, / shows commands', S.agentName) }
 
 function state(m) {
   if (m.agent && S?.chat) {
     S.chat.agent = m.agent; S.agentName = AGENT_LABEL[m.agent] || m.agent
     where.replaceChildren(el('b', '', S.chat.project), ` · ${S.agentName} · ${S.host}`)
     who.className = `who ${m.agent}`; who.textContent = S.agentName[0]; who.title = S.agentName; who.setAttribute('aria-label', S.agentName)
-    text.placeholder = `Message ${S.agentName}. /claude, /agy, /codex to route, @ for files`
   }
   if (Array.isArray(m.agents)) S.agents = m.agents
   if (m.autocompact) S.autocompact = m.autocompact
-  Object.assign(S, { state: m.state, asks: m.asks, queue: m.queue, steer: m.steer, commands: m.commands, options: m.options, hybrid: m.hybrid ?? S.hybrid })
+  Object.assign(S, { state: m.state, asks: m.asks, queue: m.queue, steer: m.steer, commands: m.commands, options: m.options, hybrid: m.hybrid ?? S.hybrid, guess: m.guess || '' })
+  invite()
   cut.hidden = !m.cut; if (m.cut) cut.querySelector('button').disabled = false
   const idle = m.state === 'idle'
   paintAgent(S.chat.agent, S.hybrid, S.agents)
-  busy.hidden = m.state !== 'running'; named(send, idle ? 'Send' : 'Queue', idle ? 'Send' : 'Queue: sent when this turn ends'); ready(); compact.disabled = false
+  busy.hidden = m.state !== 'running'; named(send, idle ? tr('Send') : tr('Queue'), idle ? tr('Send') : tr('Queue: sent when this turn ends')); ready(); compact.disabled = false
   if (!ctxPop.hidden && ctxData) paintContext(ctxData)
-  line(); paintMode()
+  line(); paintMode(); advise()
   const sig = JSON.stringify(m.options)
   if (picks.sig !== sig && !picks.contains(document.activeElement)) {
     picks.sig = sig
     picks.replaceChildren(...(m.options || []).filter(o => ORDER.includes(o.id) && o.type === 'select').sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id)).map(o => {
       const s = el('select'); s.className = o.id
       const all = o.options.flatMap(x => x.options || [x])
-      for (const x of all) { const t = new Option(o.id === 'fast' ? `Fast ${x.name.toLowerCase()}` : o.id === 'model' ? x.name.replace(/^(Claude|Gemini)\s+(?=\S)/, '') : x.name, x.value); t.title = [x.name, x.description].filter(Boolean).join(': '); s.add(t) }
+      for (const x of all) { const t = new Option(o.id === 'fast' ? /^off$/i.test(x.name) ? tr('Fast off') : /^on$/i.test(x.name) ? tr('Fast on') : x.name : o.id === 'model' ? x.name.replace(/^(Claude|Gemini)\s+(?=\S)/, '') : x.name, x.value); t.title = [x.name, x.description].filter(Boolean).join(': '); s.add(t) }
       if (!all.some(x => x.value === o.currentValue)) s.add(new Option(o.currentValue, o.currentValue))
       s.value = o.currentValue; named(s, o.name, `${o.name}: ${all.find(x => x.value === o.currentValue)?.name || o.currentValue}`)
       s.onchange = () => { post('set', { k: o.id, v: s.value }); picks.sig = ''; s.blur(); text.focus() }
@@ -405,7 +420,7 @@ function state(m) {
     }))
   }
   asks.replaceChildren(...m.asks.map(a => {
-    const n = el('div', 'ask', el('div', '', a.diffs?.length ? `Allow ${S.agentName} to edit ${a.diffs.map(short).join(', ')}?` : `Allow ${S.agentName} to do this?`), a.diffs?.length ? null : el('pre', '', a.input && a.input !== '{}' ? a.input : a.title))
+    const n = el('div', 'ask', el('div', '', a.diffs?.length ? tr('Allow {0} to edit {1}?', S.agentName, a.diffs.map(short).join(', ')) : tr('Allow {0} to do this?', S.agentName)), a.diffs?.length ? null : el('pre', '', a.input && a.input !== '{}' ? a.input : a.title))
     n.append(el('div', 'row', ...a.options.map((o, i) => button(o.name, i === 0 ? 'main' : '', e => { for (const b of e.target.parentNode.children) b.disabled = true; post('permit', { key: a.key, option: o.id }) }))))
     return n
   }))
@@ -415,8 +430,8 @@ function state(m) {
 window.addEventListener('message', ({ data: m }) => {
   if (m.ev === 'full') return full(m)
   if (m.ev === 'link') keep({ host: m.host, id: m.id })
-  if (m.ev === 'link') return lost(m.trying ? `Connecting to ${m.host}…` : `Not connected to ${m.host}.`, m.trying ? '' : m.why, m.trying)
-  if (m.ev === 'gone') return lost('Could not open this session.', m.text)
+  if (m.ev === 'link') return lost(m.trying ? tr('Connecting to {0}…', m.host) : tr('Not connected to {0}.', m.host), m.trying ? '' : m.why, m.trying)
+  if (m.ev === 'gone') return lost(tr('Could not open this session.'), m.text)
   if (m.ev === 'sent') { held = held.filter(x => x.key !== m.key); return waits() }
   if (m.ev === 'unsent') { // mất nối thì giữ lại chờ gửi; hub từ chối thì trả về ô nhập
     const x = held.find(x => x.key === m.key); if (!x) return
@@ -442,7 +457,7 @@ let held = []
 const push = x => post('send', { key: x.key, text: x.text, images: x.images })
 const waits = () => {
   const late = held.filter(x => x.late); unsent.hidden = !late.length; draft()
-  unsent.replaceChildren(el('li', 'soft', 'Sent when the connection is back'), ...late.map(x => el('li', '', el('span', 'what', x.text || `${x.images.length} image${x.images.length > 1 ? 's' : ''}`), sign('drop', 'Delete', '', () => { held = held.filter(y => y !== x); waits() }))))
+  unsent.replaceChildren(el('li', 'soft', tr('Sent when the connection is back')), ...late.map(x => el('li', '', el('span', 'what', x.text || plural(x.images.length, 'image')), sign('drop', tr('Delete'), '', () => { held = held.filter(y => y !== x); waits() }))))
   down()
 }
 const draft = () => keep({ draft: [...held.map(x => x.text), text.value].filter(Boolean).join('\n') })
@@ -453,12 +468,12 @@ function submit() {
   const t = text.value.trim()
   if (!t && !images.length) return
   give(t, images.map(({ data, type }) => ({ data, type })))
-  text.value = ''; images = []; paint(); size(); hide(); pin = true
+  text.value = ''; images = []; paint(); size(); hide(); hint.hidden = true; pin = true; if (S) { S.guess = ''; invite() }
 }
 // Đang chạy mà ô trống thì chỉ có Stop; gõ chữ thì hiện thêm nút xếp hàng.
 const ready = () => { const has = !!text.value.trim() || !!images.length, idle = S?.state === 'idle'; stop.hidden = !S || idle; send.hidden = !has && !stop.hidden; send.disabled = !has }
 const size = () => { ready(); text.style.height = 'auto'; text.style.height = text.scrollHeight + 'px'; draft() }
-const paint = () => { ready(); shots.replaceChildren(...images.map((x, i) => { const m = el('img'); m.src = `data:${x.type};base64,${x.data}`; m.alt = 'Attached image'; const b = button('', 'quiet', () => { images.splice(i, 1); paint() }); b.title = 'Remove image'; b.append(m); return b })) }
+const paint = () => { ready(); shots.replaceChildren(...images.map((x, i) => { const m = el('img'); m.src = `data:${x.type};base64,${x.data}`; m.alt = tr('Attached image'); const b = button('', 'quiet', () => { images.splice(i, 1); paint() }); b.title = tr('Remove image'); b.append(m); return b })) }
 
 let options = [], at = 0
 const token = () => /(?:^|\s)([@/][^\s]*)$/.exec(text.value.slice(0, text.selectionStart))?.slice(1)
@@ -473,7 +488,9 @@ function take(i) {
 }
 const move = d => { menu.children[at]?.classList.remove('on'); at = (at + d + options.length) % options.length; menu.children[at].classList.add('on'); menu.children[at].scrollIntoView({ block: 'nearest' }) }
 
+let soon
 text.addEventListener('input', () => {
+  clearTimeout(soon); soon = setTimeout(advise, 400) // chờ ngừng gõ, để gợi ý không nhấp nháy theo từng chữ
   size(); const t = token()?.[0]
   if (t?.[0] === '/' && text.value.startsWith(t)) offer((S?.commands || []).filter(c => c.name.toLowerCase().includes(t.slice(1).toLowerCase())).sort((a, b) => b.name.startsWith(t.slice(1)) - a.name.startsWith(t.slice(1))).map(c => ({ name: '/' + c.name, about: c.about, put: '/' + c.name })))
   else if (t?.[0] === '@') post('files', { q: t.slice(1) })
@@ -486,6 +503,7 @@ text.addEventListener('keydown', e => {
     if (e.key === 'Tab' || (e.key === 'Enter' && token()?.[0] !== options[at].put)) { e.preventDefault(); return take(at) }
     if (e.key === 'Escape') { e.stopPropagation(); return hide() }
   }
+  if ((e.key === 'Tab' || e.key === 'ArrowRight') && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && !text.value && ahead()) { e.preventDefault(); text.value = ahead(); return size() }
   if (e.key === 'Tab' && e.shiftKey && modeOf()) { // như trong terminal của cả hai agent; chế độ bỏ hỏi thì phải tự chọn trong danh sách
     e.preventDefault(); const o = modeOf(), all = listOf(o).filter(x => !loose(x.value)), i = all.findIndex(x => x.value === o.currentValue); return setMode(all[(i + 1) % all.length].value)
   }

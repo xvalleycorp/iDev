@@ -222,7 +222,7 @@ class Agent:
             try:
                 got = await asyncio.wait_for(self.call("initialize", {
                     "protocolVersion": 1, "clientInfo": {"name": "idev", "version": VERSION},
-                    "clientCapabilities": {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False}}), 60)
+                    "clientCapabilities": {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False, "session": {"promptSuggestions": {}}}}), 60)  # Claude Code đoán câu chủ sẽ nhắn tiếp
             except asyncio.TimeoutError:
                 self.kill()
                 raise Failed(f"{self.name} did not answer within 60 s")
@@ -336,7 +336,7 @@ class Chat:
 
     def full(self) -> dict:
         return {"chat": self.brief(), "events": self.events, "options": self.options, "commands": self.commands, "usage": self.usage,
-                "asks": [a["show"] for a in self.asks], "queue": self.waiting(), "steer": self.agent.steers, "cut": self.cut,
+                "asks": [a["show"] for a in self.asks], "queue": self.waiting(), "steer": self.agent.steers, "cut": self.cut, "guess": self.r.get("guess") or "",
                 "hybrid": bool(self.r.get("hybrid")), "agents": installed_agents(), "autocompact": self.autocompact_config()}
 
     def autocompact_config(self) -> dict:
@@ -480,7 +480,7 @@ class Chat:
         self.touched = time.time()
         self.hub.changed()
         self.tell(ev="state", state=self.state, agent=self.r["agent"], hybrid=bool(self.r.get("hybrid")), agents=installed_agents(), title=self.r["title"], options=self.options, usage=self.usage, commands=self.commands,
-                  asks=[a["show"] for a in self.asks], queue=self.waiting(), steer=self.agent.steers, cut=self.cut, autocompact=self.autocompact_config())
+                  asks=[a["show"] for a in self.asks], queue=self.waiting(), steer=self.agent.steers, cut=self.cut, guess=self.r.get("guess") or "", autocompact=self.autocompact_config())
 
     def handoff_context(self) -> str:
         """Tóm tắt gọn ngữ cảnh chung khi chuyển qua lại giữa các agent (Claude Code, Antigravity, Codex…) trong cùng session."""
@@ -529,7 +529,7 @@ class Chat:
         if self.live:
             await self.close()
         self.live = False
-        self.r["agent"] = target
+        self.r["agent"], self.r["guess"] = target, ""
         self.r["session"] = self.r.get("sessions", {}).get(target, "")
         self.options = []
         self.commands = []
@@ -588,8 +588,19 @@ class Chat:
             if u.get("size"):
                 self.usage = {"used": u.get("used") or 0, "size": u["size"]}
                 self.tell(ev="usage", usage=self.usage)
+        elif kind == "prompt_suggestions_update":  # tới sau khi lượt đã xong; danh sách rỗng là rút lại
+            first = next(iter(u.get("suggestions") or []), {})
+            self.guess(" ".join(b.get("text") or "" for b in first.get("prompt") or [] if b.get("type") == "text"))
         elif kind == "session_info_update" and u.get("title") and not self.r.get("named"):
             self.r["title"] = clip(str(u["title"]).splitlines()[0], 100)
+            self.mark()
+
+    def guess(self, text: str = ""):
+        """Câu agent đoán chủ sẽ nhắn tiếp, hiện mờ trong ô soạn. Nằm cùng session trên đĩa, để hôm sau mở lại vẫn thấy; hết hạn khi có lượt mới."""
+        text = clip(" ".join(text.split()), 300)
+        if text != (self.r.get("guess") or ""):
+            self.r["guess"] = text
+            self.save()
             self.mark()
 
     def tool(self, u: dict):
@@ -791,7 +802,7 @@ class Chat:
         if self.r["title"] == "New session" and not show:
             self.r["title"] = clip(text.strip().splitlines()[0] if text.strip() else "Image", 60)
         self.r["updated"] = time.time()
-        self.r["cut"], lost = True, False
+        self.r["cut"], self.r["guess"], lost = True, "", False
         self.save(True)
         self.mark("running")
         send_text = text

@@ -384,12 +384,12 @@ VI = {
     "at": "Tính từ mã ở commit {0}, ngày {1}.", "nogit": "Dự án chưa có commit, ngày {0}.",
     "limits": "Giới hạn và phần chưa xong", "none_left": "Không còn mục nào chưa xong.", "scope": "Phạm vi", "count": "{0} trong {1} yêu cầu đã đánh dấu xong; {2} đang có lệnh kiểm đạt trên mã hiện tại.",
     "left": "Chưa xong", "weak": "Đánh dấu xong nhưng hiện chưa đủ bằng chứng", "trust": "Đang tin mà chưa kiểm", "gaps": "Phần của spec chưa có mục nào nhận", "wide": "Phần của spec chỉ được nhận chung với cả tài liệu, chưa rõ đã làm đủ", "moved": "Spec đã đổi sau lần kiểm gần nhất", "cut": "Đã bỏ khỏi phạm vi",
-    "dirty": "{0} tệp chưa commit nên không nằm trong kết quả này.", "each": "Từng yêu cầu", "from": "Từ", "check": "Kiểm", "passed": "đạt ngày {0}, commit {1}", "failed": "không đạt ngày {0}, commit {1}", "older": ", trước khi mã đổi", "read": "một AI đã đọc mã, chưa có lệnh kiểm", "nothing": "chưa có gì chứng minh",
+    "dirty": "{0} tệp chưa commit nên không nằm trong kết quả này.", "each": "Từng yêu cầu", "from": "Từ", "check": "Kiểm", "passed": "đạt ngày {0}, commit {1}", "failed": "không đạt ngày {0}, commit {1}", "older": ", trước khi mã đổi", "reworded": ", trước khi yêu cầu được viết lại", "read": "một AI đã đọc mã, chưa có lệnh kiểm", "nothing": "chưa có gì chứng minh",
     "decided": "Quyết định đã chốt", "redo": "Tự kiểm lại", "redo_say": "Lấy đúng commit {0}, cài gói của dự án rồi chạy:",
     "finished": "Đã xong", "added": "Mới thêm vào phạm vi", "failing": "Đang hỏng hoặc bị bác bỏ", "waits": "Cần bạn", "waits_client": "Cần phía khách trả lời", "working": "Đang làm", "nothing_new": "Không có gì đổi trong thời gian này.",
     "block": " Chặn {0} mục khác.", "far": "Với nhịp hiện nay, phần còn lại mất hơn một năm.", "thin": "Chưa đủ dữ liệu để dự báo ngày xong: {0} mục xong trong {1} ngày qua.",
     "when": "Nếu không thêm gì, {0} mục còn lại nhiều khả năng xong khoảng {1}, chậm thì {2}.", "all": "Mọi mục đã được đánh dấu xong.", "empty": "Plan chưa có mục nào.",
-    "states": {"holds": "đang đúng", "merged": "đang đúng", "open": "có điều chưa ai kiểm", "stale": "từng đạt, mã đã đổi", "claimed": "chưa có bằng chứng", "broken": "lệnh kiểm đang hỏng", "disputed": "bị AI phản biện bác bỏ",
+    "states": {"holds": "đang đúng", "merged": "đang đúng", "open": "có điều chưa ai kiểm", "stale": "từng đạt, đã đổi sau khi kiểm", "claimed": "chưa có bằng chứng", "broken": "lệnh kiểm đang hỏng", "disputed": "bị AI phản biện bác bỏ",
                "todo": "chưa làm", "doing": "đang làm", "working": "đang làm", "asked": "chờ trả lời", "decide": "chờ quyết định", "stuck": "đang vướng", "cut": "đã bỏ"},
     "summary": "Tóm tắt", "by": "{0} viết, mỗi câu dựa vào các dòng có số ở dưới. Hãy đọc lại trước khi gửi.", "facts": "Dữ kiện", "held": "Câu bị giữ lại vì không khớp dữ kiện, không nằm trong báo cáo",
 }
@@ -398,12 +398,12 @@ EN = {
     "at": "Computed from the code at commit {0}, {1}.", "nogit": "The project has no commit yet, {0}.",
     "limits": "Limits and what is not done", "none_left": "No unfinished items.", "scope": "Scope", "count": "{0} of {1} requirements are marked done; {2} have a check that passes on the current code.",
     "left": "Not done", "weak": "Marked done, without enough evidence today", "trust": "Taken on trust, not checked", "gaps": "Parts of the spec no item covers", "wide": "Parts of the spec covered only by an item for the whole document", "moved": "The spec changed after the last check", "cut": "Taken out of scope",
-    "dirty": "{0} uncommitted files are not part of this result.", "each": "Requirement by requirement", "from": "From", "check": "Check", "passed": "passed on {0}, commit {1}", "failed": "failed on {0}, commit {1}", "older": ", before the code changed", "read": "an AI read the code, no check yet", "nothing": "nothing shows it yet",
+    "dirty": "{0} uncommitted files are not part of this result.", "each": "Requirement by requirement", "from": "From", "check": "Check", "passed": "passed on {0}, commit {1}", "failed": "failed on {0}, commit {1}", "older": ", before the code changed", "reworded": ", before the requirement was reworded", "read": "an AI read the code, no check yet", "nothing": "nothing shows it yet",
     "decided": "Decisions", "redo": "Check it yourself", "redo_say": "Check out commit {0}, install the project's packages, then run:",
     "finished": "Finished", "added": "Added to the scope", "failing": "Broken or disputed", "waits": "Needs you", "waits_client": "Needs an answer from the client", "working": "In progress", "nothing_new": "Nothing changed in this period.",
     "block": " Holds up {0} other items.", "far": "At the current pace the rest takes more than a year.", "thin": "Not enough history to forecast an end date: {0} items finished in the last {1} days.",
     "when": "If nothing is added, the {0} items left are likely done around {1}, {2} if it goes slowly.", "all": "Every item is marked done.", "empty": "The plan has no items.",
-    "states": {"holds": "holds", "merged": "holds", "open": "some of it is unchecked", "stale": "held once, the code changed", "claimed": "no evidence", "broken": "its check fails", "disputed": "refuted by an AI challenge",
+    "states": {"holds": "holds", "merged": "holds", "open": "some of it is unchecked", "stale": "held once, changed since the check", "claimed": "no evidence", "broken": "its check fails", "disputed": "refuted by an AI challenge",
                "todo": "not started", "doing": "in progress", "working": "in progress", "asked": "waiting for an answer", "decide": "waiting for a decision", "stuck": "stuck", "cut": "dropped"},
     "summary": "Summary", "by": "Written by {0}; each sentence rests on the numbered lines below. Read it before you send it.", "facts": "Facts", "held": "Sentences held back because they do not match the facts, not part of the report",
 }
@@ -414,8 +414,8 @@ def nice(day: str, w: dict) -> str:
     return f"{int(d)}/{int(m)}/{y}" if w is VI else date(int(y), int(m), int(d)).strftime("%d %b %Y").lstrip("0")
 
 
-def words_of(o: dict) -> dict:
-    return VI if plans.tongue([i["title"] for b in o["books"] for i in b["items"]]) == "vi" else EN
+def words_of(o: dict, lang: str = "") -> dict:
+    return VI if (lang or plans.tongue([i["title"] for b in o["books"] for i in b["items"]])) == "vi" else EN
 
 
 def outlook(d: dict, w: dict) -> str:
@@ -487,8 +487,9 @@ def handover(o: dict, spec: dict, w: dict, only: str = "") -> str:
 
 def proof_of(item: dict, goal: dict, w: dict) -> str:
     h = next((h for h in reversed(item["history"]) if h["name"] == "check" and h["got"] in ("pass", "fail") and (goal["check"] in h["cmds"] if goal["check"] else goal["by"] == "check")), None)
-    if h:
-        return w["passed" if h["got"] == "pass" else "failed"].format(nice(str(date.fromtimestamp(h["when"])), w), h["at"][:7]) + (w["older"] if h["old"] else "")
+    was = h["recast"].get(goal.get("text")) if h else None  # rỗng: điều này mới thêm, lần kiểm đó không nói gì về nó
+    if h and was != "":
+        return w["passed" if h["got"] == "pass" else "failed"].format(nice(str(date.fromtimestamp(h["when"])), w), h["at"][:7]) + (w["reworded"] if was else w["older"] if h["old"] else "")
     return w["read"] if goal["by"] in ("review", "challenge") and goal.get("got") == "pass" else w["nothing"]
 
 

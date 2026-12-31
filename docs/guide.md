@@ -1,6 +1,6 @@
 # iDev user guide
 
-Everything you need to install iDev, run AI agents on your machines, and decide what goes into your code. Buttons and menus are written **like this**, exactly as they appear in VS Code.
+Everything you need to install iDev, run AI agents on your machines, and decide what goes into your code. Buttons and menus are written **like this**, exactly as they appear in VS Code when iDev is in English. To change the language of iDev, open **iDev Settings** and choose a **Display Language**.
 
 ## How iDev works
 
@@ -156,6 +156,7 @@ Every session is a tab. Open as many as you like; they run side by side. A sessi
 | Add a picture | Paste it |
 | Start a new line | `Shift+Enter` |
 | Stop the agent | `Esc` or **Stop** |
+| Take the suggested next message | `Tab` or `→` in an empty box. You can edit it before you send |
 | Change model or effort | The pickers below the message box |
 
 **While the agent works**, new messages wait in a queue. Edit, delete or send one right away with the buttons on its row; `↑` in an empty box edits the last one. **Send Now** differs by agent: Claude Code reads the message at its next step, Antigravity stops the current step first.
@@ -201,6 +202,24 @@ idev show my-app $id
 idev review my-app agy $id
 idev merge my-app $id && idev drop my-app $id
 ```
+
+### Which model does the work
+
+iDev picks the model and effort when it hands work to Claude Code:
+
+| Work | Starts with |
+|---|---|
+| Questions, specs from code, drafts, sweeps, reports | Sonnet, medium |
+| A task with a check | Sonnet, medium |
+| A task without a check | Opus, medium |
+| Reviews and challenges | Opus, high |
+| Second opinions on a sweep or a spec, loopholes in conditions | Opus, medium |
+
+When a check fails, the task goes on with more effort in the same session. If it fails again, Opus takes over in a new session and gets the job, the change so far and the error. A check that means something is what makes the cheaper start safe.
+
+`idev models my-app` shows these choices and what jobs have cost in that project. To change one: `idev models my-app use review opus medium`. `auto` goes back, `off` leaves the default model of your account, and `--all` applies to every project on that host. `--model` or `--effort` on a single command always wins. Antigravity keeps the model set in `agy`.
+
+In a chat, iDev may suggest a model before your first message. It does not suggest one later, because another model has to read the whole conversation again.
 
 ### What stops a merge
 
@@ -253,9 +272,35 @@ iDev reads the plans already in your repository: `docs/ROADMAP.md`, `docs/plans/
 
 **Check Again** runs the checks again. **Taken on trust** lists what your results lean on without any check.
 
+Evidence belongs to the words it was given for. If you reword a condition, its evidence is out of date even though the code is the same, and iDev shows what it was checked as. An item also lists what the items below it take on trust, and you are told when an agent changed a condition, a check or a tick in the plan by itself.
+
+### Where you are
+
+Every tab of the Plan page starts with the same strip. It shows five steps, and marks the ones that wait for you and the ones an AI is working on. Click a step to go there.
+
+| Step | Who | What happens |
+|---|---|---|
+| 1. Describe | AI | Writes down what the app does today. Optional, for projects that have code but no documents |
+| 2. Decide | You | Say whether what looked odd is intended or a mistake, and answer questions |
+| 3. Plan | You | Items that say what should be true. Mistakes from step 2 are added here |
+| 4. Agents work | AI | Each item you give away is done on its own branch and checked |
+| 5. Judge | You | Accept the result or send it back |
+
+**You** says what to do now. **Waiting for** says what is running, about how long it still takes and what comes after. You do not have to wait for a long run: each finished area brings its questions at once.
+
 ### For You
 
 The first tab shows only what needs you: finished work to judge, questions to answer, and items two AIs think are over. **Read the Next 5 Plans** has one AI compare open items with today's code while the other tries to refute it. Items both agree on can be closed together; the rest is yours to decide. iDev edits the plan file and never commits it. Each round uses your AI plan, and iDev tells you how many rounds before it starts.
+
+### Find loopholes before work starts
+
+An agent is judged by the conditions of its item and nothing else, and an empty function already meets “the total of all balances stays the same”. **Find Loopholes** asks an AI for wrong results that your words or your check would still pass. Each one names what would be built and what someone would see.
+
+- **Use These Words** rewrites the condition in the plan file. The box holds a proposal; change it first if you like.
+- **Add Condition** adds one that was missing. **Leave As It Is** keeps yours, and that loophole is not reported again.
+- What you have not decided yet is passed on to the agent that gets the item, so it can avoid it and add a test.
+
+It uses one turn of your AI plan, blocks nothing, and never changes the plan by itself. Finding none does not mean there is none.
 
 ### Challenge finished work
 
@@ -291,12 +336,12 @@ Every host reads its own history. Only numbers and session titles are used, and 
 
 ## Security and operations check
 
-Open it with the shield icon, or run `idev audit`. It reads all projects and hosts and changes nothing.
+Open it with the shield icon, or run `idev audit`. It reads all projects and hosts and changes nothing. Each host appears when it finishes; one with many projects can take a minute. The results are kept: opening the page again checks nothing, and iDev offers a new check when there are new commits, new projects, newer checks or a week has gone by.
 
 - **Security**: secrets in code or history, permissions given to agents, packages without a fixed version, programs open to the network, firewall, disk encryption, SSH.
 - **Operations**: repositories without a remote, unpushed or long uncommitted work, missing tests, backups, disk space, crashes.
 
-A secret is reported by type and place; its value is never shown. Put a finding into the project's plan, or **Accept** it for 90 days with a reason. **Check Dependencies** sends package names and versions to npm or PyPI to look for known holes; nothing else in this check goes online.
+A secret is reported by type and place; its value is never shown. Put a finding into the project's plan, or **Accept** it for 90 days with a reason. What is in a plan waits under **In your plans** until the problem is gone. **Check Dependencies** sends package names and versions to npm or PyPI to look for known holes; nothing else in this check goes online.
 
 Finding nothing does not mean a project is safe. The page lists what it did not look at.
 
@@ -327,6 +372,7 @@ A Mac used as a host must have someone signed in; a locked screen is fine. It sh
 | `idev project new my-app` | Also `clone`, `attach`, `detach`, `rename`, `info`, `remove`, `group` |
 | `idev ask my-app agy "…"` | Ask an agent. It can only read |
 | `idev task`, `show`, `diff`, `review`, `reply`, `check`, `merge`, `drop` | Background tasks |
+| `idev models my-app` | Which model starts each kind of work, and what jobs have cost |
 | `idev plan my-app` | State of every plan item. `prove` runs the checks, `challenge` has an AI refute them |
 | `idev usage`, `cost`, `audit` | Resources, costs, security |
 | `idev setup`, `deploy`, `doctor` | Install, update, find problems |
@@ -339,6 +385,9 @@ A Mac used as a host must have someone signed in; a locked screen is fine. It sh
 |---|---|---|
 | `idev.path` | empty | Where the `idev` command is. Empty finds it by itself |
 | `idev.wslDistro` | empty | Windows: the WSL2 distribution with `idev` |
+| `idev.displayLanguage` | `auto` | Language of iDev itself: panels, pages and messages. `auto` follows VS Code; or choose `en`, `vi`, `zh-cn`, `zh-tw`, `ja`, `ko`, `th`, `id`, `es`, `pt-br`, `fr`, `de`. Changes at once. Command names in menus and the Settings page follow the display language of VS Code |
+| `idev.language` | `auto` | Language of what agents write for you: challenges, sweeps, reviews, reports, answers, cost and security analyses. `auto` follows each project's documents; or choose one of the languages above. Applies to new runs. Plans, specs, code and chats keep their own language. On the command line: `IDEV_LANGUAGE=vi idev …` |
+| `idev.suggestModel` | `true` | Suggest a model before the first message of a Claude Code session |
 | `idev.refreshSeconds` | `30` | Seconds between updates |
 | `idev.forwardPorts` | `true` | Bring web servers of other hosts to `localhost` |
 

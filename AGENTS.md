@@ -17,6 +17,7 @@ idev app my-app build/X.app -- make app    # build on its host, copy back and op
 idev sh my-app                             # lasting terminal for people, not for agents
 idev usage                                 # what uses memory, swap, CPU and disk on each host
 idev cost my-app week                      # share of the plan, API dollars and tokens used
+idev models my-app                         # which model starts each kind of work, and what jobs have cost
 idev audit my-app                          # where a project is exposed or may lose work; reads only
 idev doctor                                # when something cannot be reached
 ```
@@ -33,11 +34,15 @@ Plans are Markdown files in the project's own repository. `idev plan PROJECT` te
 idev plan my-app                                        # items, their state, what deserves a look
 idev task my-app claude --plan docs/ROADMAP.md#G3 ""    # hand over one item
 idev plan my-app prove docs/ROADMAP.md#G3               # run the item's checks again
+idev plan my-app loopholes docs/ROADMAP.md#G3           # before work starts: what wrong result would still pass?
 idev plan my-app check docs/ROADMAP.md#G3@2 "npm test"  # a check for its 2nd condition only
 ```
 
 - One condition per `must:` line, each with its own ``check: `command` `` indented below it. `needs: G2` names an item that has to hold first. Write down what you believe but cannot check as `trust: …`; do not leave it unsaid.
 - A check must **fail while the fix is missing**. `idev` tries this and records it.
+- Evidence belongs to the words it was given for. Reword a `must:` and its evidence is out of date, even if the code is the same. `idev plan PROJECT prove` leaves such items out: see that the check still tests the new words, then prove that item by name.
+- Do not change a `must:`, a check or a tick in a plan as part of a task. iDev shows it to the owner. If a condition is wrong, say so in your answer.
+- Before a costly or risky item is handed over, `loopholes` is worth its one turn. The owner decides on each proposal: do not `take` or `skip` one yourself.
 - `docs/specs/built/` describes what the app does today. iDev writes it from the code; do not edit it by hand. A line marked as intended by the owner is a requirement: ask before doing otherwise.
 - When you change behaviour on purpose, say so in the commit message. iDev relies on that to tell a change from a mistake.
 - Do not tick an item you were given. iDev follows it, the owner ticks it.
@@ -60,6 +65,7 @@ idev check my-app $id           # bring in the project's newest commits and run 
 
 - In a task, Claude Code can run commands inside its sandbox. Antigravity only edits files: add `--check` and `idev` runs the check.
 - Checks run in a sandbox: writes stay in the worktree, no network, no services already running on `localhost`. On macOS they cannot read the home folder (except toolchains) or `.env` files. On Linux and WSL2 reading is not blocked, and there is no sandbox at all without `bubblewrap`.
+- iDev picks Claude Code's model and effort by the kind of work, and says which on stderr. Leave `--model` and `--effort` out unless you have a reason: with either, a failed check no longer moves the task up to a larger model. A task with a good `--check` can start on a cheaper model, so give one.
 - `--must "condition"` (repeatable) states what has to be true at the end. The writer gets the list, the reviewer answers each line.
 - Reviewing? End with `VERDICT: PASS`, `VERDICT: FAIL` or `VERDICT: UNSURE`. When in doubt, UNSURE.
 - A failed check goes back to the agent up to twice. If the failure comes from the environment, or a test contradicts the goal, **change nothing and say what is needed**. Changing an existing test to make it pass blocks the merge.
@@ -78,7 +84,7 @@ idev check my-app $id           # bring in the project's newest commits and run 
 
 ### Only when the owner asks
 
-`idev merge` (above all `--force`), `idev drill`, `idev risk` with text, `idev plan … sweep`, `built` and other decisions on plan items, `idev audit accept`, `git push`, opening a pull request, publishing, `idev push`, `idev project remove` or `detach`, deleting an unmerged branch or any copy of the code, changing a host's settings.
+`idev merge` (above all `--force`), `idev drill`, `idev risk` with text, `idev plan … sweep`, `built` and other decisions on plan items, `idev audit accept`, `idev models` with a change, `git push`, opening a pull request, publishing, `idev push`, `idev project remove` or `detach`, deleting an unmerged branch or any copy of the code, changing a host's settings.
 
 ## When stuck
 

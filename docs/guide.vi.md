@@ -1,6 +1,6 @@
 # Hướng dẫn sử dụng iDev
 
-Đủ những gì bạn cần để cài iDev, cho AI agent chạy trên các máy của mình và quyết định thứ gì được vào mã nguồn. Tên nút và menu in **đậm** đúng như trên màn hình VS Code, nên giữ nguyên tiếng Anh.
+Đủ những gì bạn cần để cài iDev, cho AI agent chạy trên các máy của mình và quyết định thứ gì được vào mã nguồn. Tên nút và menu in **đậm** là tên trong giao diện tiếng Anh. Muốn iDev hiện tiếng Việt thì mở **iDev Settings** và chọn **Display Language**.
 
 ## iDev hoạt động ra sao
 
@@ -156,6 +156,7 @@ Mỗi phiên là một tab. Mở bao nhiêu cũng được, chúng chạy cùng 
 | Gửi ảnh | Dán vào ô soạn |
 | Xuống dòng | `Shift+Enter` |
 | Dừng agent | `Esc` hoặc **Stop** |
+| Lấy câu gợi ý đang hiện mờ | `Tab` hoặc `→` khi ô soạn trống. Sửa được trước khi gửi |
 | Đổi model, effort | Các ô chọn dưới khung soạn |
 
 **Khi agent đang làm**, tin mới vào hàng chờ. Sửa, xoá hoặc gửi ngay bằng các nút trên dòng của tin; ô soạn đang trống thì `↑` để sửa tin cuối. **Send Now** tuỳ agent: Claude Code đọc tin ở bước kế tiếp, Antigravity thì dừng bước đang chạy trước.
@@ -201,6 +202,24 @@ idev show my-app $id
 idev review my-app agy $id
 idev merge my-app $id && idev drop my-app $id
 ```
+
+### Việc nào dùng model nào
+
+iDev tự chọn model và mức effort khi giao việc cho Claude Code:
+
+| Việc | Bắt đầu với |
+|---|---|
+| Câu hỏi, viết spec từ mã, bản nháp, rà plan, báo cáo | Sonnet, medium |
+| Task có lệnh kiểm | Sonnet, medium |
+| Task không có lệnh kiểm | Opus, medium |
+| Soát chéo và phản biện | Opus, high |
+| Xét lại kết quả rà plan hay spec, tìm kẽ hở trong điều kiện | Opus, medium |
+
+Kiểm hỏng thì task làm tiếp với effort cao hơn trong cùng phiên. Vẫn hỏng thì Opus nhận việc ở một phiên mới, kèm lời giao, phần đã sửa và lỗi. Lệnh kiểm có ý nghĩa là thứ giúp bắt đầu bằng model rẻ mà vẫn yên tâm.
+
+`idev models my-app` cho xem các lựa chọn này và chi phí các việc trong dự án. Muốn đổi: `idev models my-app use review opus medium`. `auto` để iDev chọn lại, `off` để dùng model mặc định của tài khoản, thêm `--all` thì áp cho mọi dự án trên máy đó. Ghi `--model` hay `--effort` trong một lệnh thì lệnh đó luôn thắng. Antigravity giữ model đặt trong `agy`.
+
+Trong khung chat, iDev có thể gợi ý model trước tin đầu tiên. Sau đó thì không, vì đổi model là phải đọc lại cả cuộc trò chuyện.
 
 ### Khi nào không gộp được
 
@@ -253,9 +272,35 @@ iDev đọc plan đang có sẵn trong kho: `docs/ROADMAP.md`, `docs/plans/`, `b
 
 **Check Again** chạy lại các lệnh kiểm. **Taken on trust** liệt kê những gì kết quả đang dựa vào mà không ai kiểm.
 
+Bằng chứng chỉ đúng cho câu chữ lúc nó được kiểm. Bạn viết lại một điều kiện thì bằng chứng của nó hết hạn dù mã không đổi, và iDev cho thấy lúc đó nó được kiểm với câu nào. Mỗi mục cũng liệt kê cả những điều các mục bên dưới nó đang tin, và bạn được báo khi agent tự đổi điều kiện, lệnh kiểm hay dấu tích trong plan.
+
+### Bạn đang ở bước nào
+
+Tab nào của trang Plan cũng mở đầu bằng cùng một dải. Dải này có năm bước, đánh dấu bước đang chờ bạn và bước AI đang làm. Bấm vào bước nào thì tới chỗ đó.
+
+| Bước | Ai làm | Việc gì |
+|---|---|---|
+| 1. Describe | AI | Viết ra app hôm nay đang làm gì. Không bắt buộc, dành cho dự án có mã mà chưa có tài liệu |
+| 2. Decide | Bạn | Chọn chỗ trông lạ là cố ý hay lỗi, và trả lời câu hỏi |
+| 3. Plan | Bạn | Các mục nói điều gì phải đúng. Lỗi tìm ra ở bước 2 được thêm vào đây |
+| 4. Agents work | AI | Mỗi mục bạn giao được làm trên nhánh riêng và được kiểm |
+| 5. Judge | Bạn | Nhận kết quả hoặc trả lại |
+
+Dòng **You** nói bạn nên làm gì lúc này. Dòng **Waiting for** nói việc gì đang chạy, còn chừng bao lâu và sau đó là gì. Không cần đợi hết một lượt dài: vùng nào xong thì câu hỏi của vùng đó hiện ngay.
+
 ### For You
 
 Tab đầu tiên chỉ hiện thứ cần bạn: việc đã xong chờ đánh giá, câu hỏi chờ trả lời, và những mục hai AI cho là đã qua. **Read the Next 5 Plans** cho một AI đối chiếu các mục còn mở với mã hôm nay, AI kia tìm cách bác bỏ. Mục cả hai cùng ý thì đóng được một lần; còn lại bạn quyết. iDev sửa tệp plan nhưng không bao giờ commit. Mỗi lượt đều tốn hạn mức gói AI của bạn, và iDev báo trước số lượt.
+
+### Tìm kẽ hở trước khi giao việc
+
+Agent chỉ được chấm theo các điều kiện của mục, không theo gì khác. Mà một hàm rỗng cũng đã đạt điều “tổng số dư không đổi”. **Find Loopholes** nhờ một AI nghĩ ra những kết quả sai mà câu chữ hoặc lệnh kiểm của bạn vẫn cho qua. Mỗi kẽ hở nêu rõ thứ được làm ra và người dùng sẽ thấy gì.
+
+- **Use These Words** viết lại điều kiện trong tệp plan. Trong ô có sẵn câu đề xuất, bạn sửa trước khi nhận cũng được.
+- **Add Condition** thêm một điều kiện còn thiếu. **Leave As It Is** giữ câu của bạn, và kẽ hở đó không bị nêu lại.
+- Chỗ bạn chưa quyết được chuyển cho agent nhận việc, để nó tránh và viết thêm test.
+
+Mỗi lần dùng tốn một lượt trong gói AI của bạn, không chặn việc gì và không bao giờ tự sửa plan. Không tìm thấy kẽ hở không có nghĩa là không có.
 
 ### Bác thử việc đã xong
 
@@ -291,12 +336,12 @@ Mỗi máy tự đọc lịch sử của nó. Chỉ con số và tên phiên đ�
 
 ## Kiểm tra bảo mật và vận hành
 
-Mở bằng biểu tượng khiên, hoặc chạy `idev audit`. Nó đọc mọi dự án và mọi máy, không sửa gì.
+Mở bằng biểu tượng khiên, hoặc chạy `idev audit`. Nó đọc mọi dự án và mọi máy, không sửa gì. Máy nào xong thì hiện trước; máy có nhiều dự án có thể mất cả phút. Kết quả được lưu lại: mở lại trang thì không quét, iDev chỉ nhắc quét khi có commit mới, dự án mới, bộ kiểm mới hoặc đã quá một tuần.
 
 - **Security**: khoá nằm trong mã hay lịch sử Git, quyền đã cho agent, gói chưa khoá phiên bản, chương trình mở ra mạng, tường lửa, mã hoá đĩa, SSH.
 - **Operations**: kho chưa có remote, commit chưa push hoặc thay đổi để lâu chưa commit, thiếu bài test, sao lưu, đĩa, số lần máy sập.
 
-Khoá bị lộ chỉ được báo loại và chỗ, không bao giờ hiện giá trị. Mỗi điều tìm thấy có thể đưa vào plan của dự án, hoặc **Accept** trong 90 ngày kèm lý do. **Check Dependencies** gửi tên và phiên bản gói tới npm hoặc PyPI để tra lỗ hổng đã biết; ngoài ra phần kiểm tra này không gửi gì lên mạng.
+Khoá bị lộ chỉ được báo loại và chỗ, không bao giờ hiện giá trị. Mỗi điều tìm thấy có thể đưa vào plan của dự án, hoặc **Accept** trong 90 ngày kèm lý do. Điều đã vào plan nằm ở **In your plans** cho đến khi hết lỗi. **Check Dependencies** gửi tên và phiên bản gói tới npm hoặc PyPI để tra lỗ hổng đã biết; ngoài ra phần kiểm tra này không gửi gì lên mạng.
 
 Không tìm thấy gì không có nghĩa là an toàn. Trang có ghi rõ những gì chưa kiểm.
 
@@ -327,6 +372,7 @@ Máy Mac dùng làm host phải có người đăng nhập sẵn, khoá màn hì
 | `idev project new my-app` | Còn có `clone`, `attach`, `detach`, `rename`, `info`, `remove`, `group` |
 | `idev ask my-app agy "…"` | Hỏi một agent. Nó chỉ được đọc |
 | `idev task`, `show`, `diff`, `review`, `reply`, `check`, `merge`, `drop` | Task chạy ngầm |
+| `idev models my-app` | Model bắt đầu mỗi loại việc, và chi phí các việc |
 | `idev plan my-app` | Trạng thái từng mục plan. `prove` chạy lệnh kiểm, `challenge` nhờ AI bác thử |
 | `idev usage`, `cost`, `audit` | Tài nguyên, chi phí, bảo mật |
 | `idev setup`, `deploy`, `doctor` | Cài, cập nhật, tìm chỗ hỏng |
@@ -339,6 +385,9 @@ Máy Mac dùng làm host phải có người đăng nhập sẵn, khoá màn hì
 |---|---|---|
 | `idev.path` | trống | Lệnh `idev` nằm ở đâu. Để trống thì tự tìm |
 | `idev.wslDistro` | trống | Windows: bản WSL2 có cài `idev` |
+| `idev.displayLanguage` | `auto` | Ngôn ngữ của chính iDev: bảng, trang và thông báo. `auto` theo VS Code; hoặc chọn `en`, `vi`, `zh-cn`, `zh-tw`, `ja`, `ko`, `th`, `id`, `es`, `pt-br`, `fr`, `de`. Có tác dụng ngay. Tên lệnh trong menu và trang Settings theo ngôn ngữ hiển thị của VS Code |
+| `idev.language` | `auto` | Ngôn ngữ của những gì AI viết cho bạn đọc: Challenge, Sweep, Review, báo cáo, câu trả lời, phân tích chi phí và bảo mật. `auto` theo tài liệu của từng dự án; hoặc chọn một trong các ngôn ngữ ở trên. Có tác dụng từ lần chạy sau. Plan, spec, mã nguồn và chat giữ ngôn ngữ của chúng. Trên dòng lệnh: `IDEV_LANGUAGE=vi idev …` |
+| `idev.suggestModel` | `true` | Gợi ý model trước tin đầu tiên của phiên Claude Code |
 | `idev.refreshSeconds` | `30` | Số giây giữa hai lần cập nhật |
 | `idev.forwardPorts` | `true` | Đưa web server ở máy khác về `localhost` |
 

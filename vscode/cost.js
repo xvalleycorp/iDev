@@ -1,7 +1,8 @@
 // Cost: một tab cho mọi dự án và từng dự án. Gói thì tính bằng % giới hạn, API key thì bằng USD, luôn kèm token. Số liệu và lời khuyên là `idev cost --json`, nên agent hỏi cũng thấy đúng những gì chủ thấy.
 const vscode = require('vscode')
-const crypto = require('crypto')
 const chat = require('./chat')
+const words = require('./words')
+const { tr } = words
 
 let ctx, o, tab = null
 
@@ -12,12 +13,9 @@ const booked = (host, name) => o.projects().find(p => p.host === host && p.name 
 class Cost {
   constructor(panel, state = {}) {
     Object.assign(this, { panel, days: state.days ?? 0, scope: state.scope || '', got: new Map() }); tab = this
-    const w = panel.webview, media = vscode.Uri.joinPath(ctx.extensionUri, 'media'), at = f => w.asWebviewUri(vscode.Uri.joinPath(media, f)), nonce = crypto.randomBytes(16).toString('hex')
-    w.options = { enableScripts: true, localResourceRoots: [media] }
-    panel.title = 'Cost'; panel.iconPath = vscode.Uri.joinPath(media, 'icon.png')
-    w.html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${w.cspSource}; script-src 'nonce-${nonce}'">
-<link rel="stylesheet" href="${at('plan.css')}"><link rel="stylesheet" href="${at('cost.css')}"></head><body><script nonce="${nonce}" src="${at('cost.js')}"></script></body></html>`
+    const w = panel.webview, media = vscode.Uri.joinPath(ctx.extensionUri, 'media')
+    panel.iconPath = vscode.Uri.joinPath(media, 'icon.png')
+    words.page(panel, media, { css: ['plan.css', 'cost.css'], js: ['cost.js'], name: () => { panel.title = tr('Cost') } })
     w.onDidReceiveMessage(m => this.take(m).catch(e => { o.out.appendLine(e.stack || String(e)); this.post({ ev: 'oops', text: e.message }) }))
     panel.onDidDispose(() => { if (tab === this) tab = null })
   }
@@ -29,7 +27,7 @@ class Cost {
     const days = this.days, had = this.got.get(days)
     if (had) this.show(days) // số cũ hiện ngay, số mới thay sau
     if (had && !again && Date.now() / 1000 - had.at < 300) return
-    await this.work(had ? 'Reading the newest use…' : 'Reading what Claude Code and Antigravity recorded on every host. The first time takes up to a minute…', async () => {
+    await this.work(had ? tr('Reading the newest use…') : tr('Reading what Claude Code and Antigravity recorded on every host. The first time takes up to a minute…'), async () => {
       this.got.set(days, JSON.parse(await o.idev(['cost', span(days), '--json']))); if (this.days === days) this.show(days)
     })
   }
@@ -40,14 +38,14 @@ class Cost {
     if (m.do === 'refresh') return this.load(true)
     if (m.do === 'days') { this.days = [0, 30, 90].includes(m.days) ? m.days : 0; return this.load() }
     if (m.do === 'scope') { this.scope = String(m.scope || ''); return }
-    const p = booked(m.host, m.name); if (!p) throw new Error(`${m.name} is not a project in iDev. Add it first, under Others.`)
+    const p = booked(m.host, m.name); if (!p) throw new Error(tr('{0} is not a project in iDev. Add it first, under Others.', m.name))
     if (m.do === 'plan') {
       const ref = await o.idev(o.at('plan', p, 'add', 'docs/plans/cost.md', m.text.trim().replace(/^-+/, '')))
-      vscode.window.showInformationMessage(`Added to the plan of ${p.name}, not committed.`, 'Open Plan').then(x => x && o.plan(p, ref.trim()))
+      vscode.window.showInformationMessage(tr('Added to the plan of {0}, not committed.', p.name), tr('Open Plan')).then(x => x && o.plan(p, ref.trim()))
     }
     if (m.do === 'ask') {
-      const a = await o.pickAgent('Which AI Should Analyse It?'); if (!a) return
-      await this.work(`${chat.AGENTS[a]} is looking for the causes in ${p.name}. This can take several minutes…`, async () => {
+      const a = await o.pickAgent(tr('Which AI Should Analyse It?')); if (!a) return
+      await this.work(tr('{0} is looking for the causes in {1}. This can take several minutes…', chat.AGENTS[a], p.name), async () => {
         const facts = await o.idev(['cost', '-H', p.host, p.name, span(this.days)])
         await o.page(`Cost ${p.name}.md`, await o.idev(o.at('ask', p, a, '-'), ask(p.name, facts)), 'markdown', p)
       })

@@ -2,6 +2,37 @@
 
 All notable changes to the **iDev** VS Code extension are documented in this file.
 
+## [0.11.0] - 2027-01-01
+
+### Added
+- **iDev picks the model for work it hands to Claude Code.** Reading and summing up starts with Sonnet, so does a task with a check. Tasks without a check, reviews and challenges start with Opus. When a check fails, the task goes on with more effort in the same session, then with Opus in a new one. `--model` or `--effort` on a command always wins, and `idev models PROJECT` shows and changes the choices, per project or with `--all` for a host. Until now these jobs used the default model of the account. Hosts need `idev deploy` once.
+- **What each job cost** is on its page, and `idev models PROJECT` compares the choices: how many jobs finished, how many passed the check at the first try, and the price per finished job.
+- **A model suggestion before the first message** of a Claude Code session, when a few words of it clearly point to small or to hard work. One click takes it, for that session only. iDev asks no AI for this. Turn it off with `idev.suggestModel`.
+- **The message box suggests your next message.** When Claude Code finishes a turn or asks you something, its guess at your answer shows in the empty box. `Tab` or `→` takes it, you can edit it, and nothing is sent until you press Enter. It replaces the reminder about switching agents. To turn it off, set `"promptSuggestionEnabled": false` in Claude Code's `settings.json` on that host. Hosts need `idev deploy` once.
+- **iDev in your language** (`idev.displayLanguage`): English, Tiếng Việt, 简体中文, 繁體中文, 日本語, 한국어, ไทย, Bahasa Indonesia, Español, Português (Brasil), Français and Deutsch. Auto follows VS Code. A change counts at once, open pages included. Command names in menus and the Settings page always follow the display language of VS Code, and messages of the `idev` command stay English.
+- **Language of analyses** (`idev.language`) offers the same languages. Hosts need `idev deploy` once.
+- **The Plan page shows where you are.** Every tab starts with the five steps from code to finished work (Describe, Decide, Plan, Agents work, Judge), which of them wait for you and which an AI is working on. Below it: what to do now, what is running, about how long it still takes, and what happens after it.
+- **Find Loopholes**, before work starts: an AI names wrong results that a condition or a check would still pass, and proposes better words. You take them, change them or leave them, one by one. What is still open is passed on to the agent that gets the item. Also `idev plan PROJECT loopholes`. Hosts need `idev deploy` once.
+- After specs are written from the code, the page says what comes next, and **Plan Tests** turns an area into a plan item for tests that protect it.
+
+### Fixed
+- A project without a plan hid the questions about its specs, and said "no plan yet" while an AI was reading the code. Both now show as they come in.
+- **A reworded condition no longer keeps its old evidence.** An item said “Holds” after what must hold had been changed, because only the code was watched. It is now out of date and shows the words it was checked with. Checking everything again leaves such items out, so new words are not approved by a check written for the old ones. Evidence recorded before this version does not know its words and stays as it was until the next check.
+- An item shows what the items it rests on take on trust, at any depth.
+- You are told when an agent changed a condition, a check or a tick in the plan by itself. Hosts need `idev deploy` once.
+
+### Changed
+- **Security and Operations** shows your hosts, their projects and what will be checked as soon as it opens, instead of an empty page. Each host is checked on its own, with a running clock, and its results appear when it finishes.
+- Its results are kept on this computer. Opening the page shows them and checks nothing. It offers a new check only when there is a reason, and says which: new commits, a new project, newer checks in iDev, or a week gone by. One click then checks just the projects that changed.
+- Accepting or reopening a finding no longer starts a check.
+- **Add to Plan** moves the finding to **In your plans**, with a button that opens the item. It leaves when the problem is gone, and comes back to the list if you remove the item, or tick it while the problem is still there. Hosts need `idev deploy` once.
+
+## [0.10.8] - 2026-12-31
+
+### Added
+- **Language of analyses** (`idev.language`): Auto follows each project's documents as before; Tiếng Việt or English makes agents write challenges, sweeps, reviews, reports, answers and cost or security analyses in that language. Plans, specs and code keep their own. Hosts need `idev deploy` once.
+- **iDev Settings** in the menu of Projects and Hosts.
+
 ## [0.10.7] - 2026-12-31
 
 ### Changed

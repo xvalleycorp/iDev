@@ -2,8 +2,10 @@
 // Màu nằm ở hub của máy giữ thứ đó (chat.js), ở đây chỉ vẽ.
 const vscode = require('vscode')
 const chat = require('./chat')
+const { tr } = require('./words')
 
 const COLORS = { red: ['Red', '🔴'], orange: ['Orange', '🟠'], yellow: ['Yellow', '🟡'], green: ['Green', '🟢'], blue: ['Blue', '🔵'], purple: ['Purple', '🟣'], gray: ['Gray', '⚪'] }
+const named = c => ({ red: tr('Red'), orange: tr('Orange'), yellow: tr('Yellow'), green: tr('Green'), blue: tr('Blue'), purple: tr('Purple'), gray: tr('Gray') })[c] // COLORS[c][0] nằm trong tên lệnh nên không dịch
 let o, filter = ''
 
 const plain = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase()
@@ -38,7 +40,7 @@ const COPIES = ['needs', 'favorites'] // những thứ trong đó đã có ở d
 function things(roots) {
   const got = [], walk = (n, above) => {
     const real = n.data && (!FRAME.test(n.contextValue || '') || n.id === 'p' + n.data.host), color = colorOf(n)
-    if (real) got.push({ n, color, above, name: plain(n.label), own: plain([n.label, String(n.description || '').replace(/(^| · )(now|\d+[mhd])$/, ''), n.data.branch, COLORS[color]?.[0], { chat: 'session' }[kind(n)] || kind(n)].join(' ')), over: plain(above.join(' ')) })
+    if (real) got.push({ n, color, above, name: plain(n.label), own: plain([n.label, String(n.description || '').replace(/(^| · )\d+[mhd]$/, '').replace(new RegExp(`(^| · )${tr('now')}$`), ''), n.data.branch, COLORS[color]?.[0], named(color), { chat: 'session' }[kind(n)] || kind(n)].join(' ')), over: plain(above.join(' ')) })
     for (const k of n.kids || []) walk(k, real ? [...above, n.label] : above)
   }
   for (const n of roots) if (!COPIES.includes(n.id)) walk(n, [])
@@ -60,14 +62,14 @@ function prune(roots, q) {
     return found.has(n) ? some ? open(n, n.kids.map((k, i) => inside[i] || k)) : n : some ? open(n, inside.filter(Boolean)) : null
   }
   const got = roots.filter(n => !COPIES.includes(n.id)).map(cut).filter(Boolean)
-  return got.length ? got : [Object.assign(new vscode.TreeItem(`Nothing matches “${say(q)}”`, 0), { iconPath: new vscode.ThemeIcon('search-stop'), description: 'click to show everything', command: { command: 'idev.clearSearch', title: '' } })]
+  return got.length ? got : [Object.assign(new vscode.TreeItem(tr('Nothing matches “{0}”', say(q)), 0), { iconPath: new vscode.ThemeIcon('search-stop'), description: tr('click to show everything'), command: { command: 'idev.clearSearch', title: '' } })]
 }
 
-const say = q => q.trim().replace(/color:(\w+)/g, (all, c) => COLORS[c]?.[0] || all)
+const say = q => q.trim().replace(/color:(\w+)/g, (all, c) => named(c) || all)
 const shown = roots => dress(filter ? prune(roots, filter) : roots)
 function setFilter(q) {
   filter = q.trim(); vscode.commands.executeCommand('setContext', 'idev.filtered', !!filter)
-  o.view().message = filter ? `Only what matches “${say(filter)}”. Esc shows everything again.` : undefined; o.changed()
+  o.view().message = filter ? tr('Only what matches “{0}”. Esc shows everything again.', say(filter)) : undefined; o.changed()
 }
 
 const label = t => `$(${t.n.iconPath?.id || 'circle-outline'}) ${t.color ? COLORS[t.color][1] + ' ' : ''}${t.n.label}`
@@ -77,12 +79,12 @@ function rows(roots, q) {
   const line = text => ({ label: text, kind: vscode.QuickPickItemKind.Separator })
   if (q.trim()) {
     const got = search(roots, q), n = got.length
-    return n ? [{ label: `$(filter) Show ${n === 1 ? 'This' : `These ${n}`} in the Tree`, alwaysShow: true, keep: true }, line(''), ...got.slice(0, 200).map(row)] : [{ label: `Nothing matches “${q.trim()}”`, alwaysShow: true }]
+    return n ? [{ label: n === 1 ? tr('$(filter) Show This in the Tree') : tr('$(filter) Show These {0} in the Tree', n), alwaysShow: true, keep: true }, line(''), ...got.slice(0, 200).map(row)] : [{ label: tr('Nothing matches “{0}”', q.trim()), alwaysShow: true }]
   }
   const all = things(roots), used = Object.keys(COLORS).map(c => [c, all.filter(t => t.color === c).length]).filter(([, n]) => n)
   const talks = all.filter(t => kind(t.n) === 'chat').sort((a, b) => b.n.data.updated - a.n.data.updated).slice(0, 8)
-  return [...(used.length ? [line('Colors'), ...used.map(([c, n]) => ({ label: `${COLORS[c][1]} ${COLORS[c][0]}`, description: `${n}`, alwaysShow: true, color: c }))] : []),
-    ...(talks.length ? [line('Recent Sessions'), ...talks.map(row)] : []), line('Projects'), ...all.filter(t => kind(t.n) === 'project').map(row)]
+  return [...(used.length ? [line(tr('Colors')), ...used.map(([c, n]) => ({ label: `${COLORS[c][1]} ${named(c)}`, description: `${n}`, alwaysShow: true, color: c }))] : []),
+    ...(talks.length ? [line(tr('Recent Sessions')), ...talks.map(row)] : []), line(tr('Projects')), ...all.filter(t => kind(t.n) === 'project').map(row)]
 }
 
 async function show(n) {
@@ -94,7 +96,7 @@ async function show(n) {
 function open(start = '') {
   const roots = dress(o.roots()), q = vscode.window.createQuickPick()
   const fill = () => { q.items = rows(roots, q.value); const first = q.items.find(x => x.t); if (q.value.trim() && first) q.activeItems = [first] } // Enter mở thứ khớp nhất
-  q.title = 'Search iDev'; q.placeholder = 'Project, session, task, host or color. Accents do not matter'; q.value = start; fill()
+  q.title = tr('Search iDev'); q.placeholder = tr('Project, session, task, host or color. Accents do not matter'); q.value = start; fill()
   q.onDidChangeValue(fill); q.onDidHide(() => q.dispose())
   q.onDidAccept(() => {
     const x = q.selectedItems[0]; if (!x) return
@@ -111,7 +113,7 @@ for (const c of Object.keys(COLORS)) DO['color' + COLORS[c][0]] = (n, all) => pa
 function activate(ctx, tools) {
   o = tools
   ctx.subscriptions.push(vscode.window.registerFileDecorationProvider({ provideFileDecoration: u => {
-    const c = u.scheme === 'idev-color' && COLORS[u.path.split('/')[1]]; return c ? { badge: c[1], tooltip: c[0] } : undefined // chỉ chấm có màu; tô cả chữ thì dòng đỏ trông như lỗi
+    const c = u.scheme === 'idev-color' && COLORS[u.path.split('/')[1]]; return c ? { badge: c[1], tooltip: named(u.path.split('/')[1]) } : undefined // chỉ chấm có màu; tô cả chữ thì dòng đỏ trông như lỗi
   } }))
 }
 

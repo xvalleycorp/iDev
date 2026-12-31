@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Thử idev-audit trên các repo nháp có cài sẵn lỗi. Không đụng dự án thật.   python3 vscode/test/audit.py bin/idev-audit"""
-import json, os, random, string, subprocess, sys, tempfile, time
+import json, os, random, re, string, subprocess, sys, tempfile, time
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
 from pathlib import Path
 
 tool, bad = os.path.abspath(sys.argv[1]), 0
@@ -72,6 +74,13 @@ with tempfile.TemporaryDirectory() as tmp:
     check("a folder without git", "nogit" in of(r, "bare") and any(s["scope"] == "bare" for s in r["skipped"]))
     check("projects of other Macs are left alone", r["projects"] == ["hole", "good", "bare"])
 
+    put(hole, docs__plans__security_dot_md="# security\n\n- [ ] Keys are committed to the repository: a.js:1. Revoke it.\n- [x] Dependencies are not pinned: package.json. Commit it.\n")
+    seen = of(report("hole"), "hole")
+    check("what is in the plan says so, with its item", seen["secret"]["planned"]["ref"].startswith("docs/plans/security.md#") and not seen["secret"]["planned"]["done"] and "planned" not in seen["agent"], seen["secret"])
+    check("ticked in the plan but still there", seen["lock"]["planned"]["done"], seen["lock"])
+    (hole / "docs/plans/security.md").unlink()
+    check("gone from the plan, it is open again", "planned" not in of(report("hole"), "hole")["secret"])
+
     since = h["secret"]["since"]
     check("accepting hides it", call("accept", "hole|secret", "khoá thử").returncode == 0 and of(report("hole"), "hole")["secret"]["accepted"]["why"] == "khoá thử")
     put(hole, src__a_dot_js=f"// một\n// hai\nconst k = '{ant}'\nconst t = \"{hub}\"\n")
@@ -86,7 +95,17 @@ with tempfile.TemporaryDirectory() as tmp:
     check("and grows old as commits come", report("good")["reviews"]["good|security"]["behind"] == 1)
 
     (home / "a").write_text(json.dumps(report())); (home / "m5").write_text("")
+    now = json.loads(call("state", "m1").stdout); r = report()
+    check("a quick look tells which project moved on", now["rules"] == r["rules"] and now["stamps"] == r["stamps"] and now["stamps"]["bare"] == "" and len(now["stamps"]["good"]) == 40, now)
     text, data = call("merge", str(home / "a"), str(home / "m5")).stdout, json.loads(call("merge", "--json", str(home / "a"), str(home / "m5")).stdout)
     check("the summary leads with the serious ones", data["items"][0]["level"] == "high" and data["off"] == ["m5"] and "Not reached: m5" in text and text.startswith("Security: "), text[:300])
+page = (Path(__file__).resolve().parents[1] / "media/audit.js").read_text().partition("const CHECKS")[2].partition("\n}\n")[0]
+names = re.findall(r'\("([^"]+)", "(?:security|operations)", \w+\)', Path(sys.argv[1]).read_text())
+check("the page announces every check there is", len(names) > 10 and sorted(names) == sorted(x for l in re.findall(r"\[(.*?)\]", page) for x in re.findall(r"'([^']+)'", l)), names)
+sys.dont_write_bytecode = True; sys.path.insert(0, os.path.dirname(tool))
+said = SourceFileLoader("au", tool); m = module_from_spec(spec_from_loader("au", said)); said.exec_module(m)
+known = set(json.loads((Path(__file__).resolve().parents[1] / "l10n/hosts.json").read_text()))
+said = [x for v in m.SAY.values() for x in v[2:]] + [x for v in m.UNCHECKED.values() for x in v] + names
+check("every sentence of the audit can be translated", not set(said) - known, sorted(set(said) - known))
 print("all good" if not bad else f"{bad} failed")
 sys.exit(bad)

@@ -4,6 +4,8 @@ const os = require('os')
 const net = require('net')
 const path = require('path')
 const crypto = require('crypto')
+const words = require('./words')
+const { tr, plural } = words
 const { spawn } = require('child_process')
 
 const AGENTS = { claude: 'Claude Code', agy: 'Antigravity', codex: 'Codex' }
@@ -26,7 +28,7 @@ class Link {
     const p = this.p = spawn(spec.bin, spec.args, { cwd: os.homedir(), detached: !IS_WIN, windowsHide: true }) // nhóm riêng trên POSIX, để tắt được cả ssh bên trong
     let rest = '', err = ''
     this.heard = Date.now()
-    this.slow = setTimeout(() => this.drop('no answer'), HELLO)
+    this.slow = setTimeout(() => this.drop(tr('no answer')), HELLO)
     p.stdout.setEncoding('utf8').on('data', d => {
       if (this.p !== p) return
       this.heard = Date.now()
@@ -36,7 +38,7 @@ class Link {
     p.stderr.setEncoding('utf8').on('data', d => { err = (err + d).slice(-2000) })
     p.stdin.on('error', () => {})
     p.on('error', e => { err = e.message })
-    p.on('close', () => { if (this.p === p) this.lost(err.trim() || 'connection lost') })
+    p.on('close', () => { if (this.p === p) this.lost(err.trim() || tr('connection lost')) })
     this.say()
   }
 
@@ -44,7 +46,7 @@ class Link {
     clearTimeout(this.slow); clearTimeout(this.proving); this.proving = null
     if (this.up || this.wait === 2) out.appendLine(`${this.host}: ${why}`)
     this.problem = why; this.up = false; this.p = null
-    for (const [a, f] of this.logins || []) { this.logins.delete(a); f({ ok: false, why: 'connection lost' }) }
+    for (const [a, f] of this.logins || []) { this.logins.delete(a); f({ ok: false, why: tr('connection lost') }) }
     for (const c of this.calls.values()) c.no(Object.assign(new Error(`${this.host}: ${why}`), { offline: true }))
     this.calls.clear()
     if (this.gone) return
@@ -76,7 +78,7 @@ class Link {
     if (!this.up || this.proving) return
     const p = this.p, at = Date.now()
     this.ask('ping').catch(() => {})
-    this.proving = setTimeout(() => { this.proving = null; if (this.p === p && this.up && this.heard < at) this.drop('no answer') }, QUIET)
+    this.proving = setTimeout(() => { this.proving = null; if (this.p === p && this.up && this.heard < at) this.drop(tr('no answer')) }, QUIET)
   }
 
   // Thanh trên đầu khung chat: đang nối, hay đang chờ tới lần thử sau.
@@ -101,7 +103,7 @@ class Link {
   }
 
   ask(op, more = {}) {
-    if (!this.up) return Promise.reject(Object.assign(new Error(`${this.host} is not connected${this.problem ? ': ' + this.problem : ''}`), { offline: true }))
+    if (!this.up) return Promise.reject(Object.assign(new Error(tr('{0} is not connected{1}', this.host, this.problem ? ': ' + this.problem : '')), { offline: true }))
     return new Promise((ok, no) => { const id = ++this.n; this.calls.set(id, { ok, no }); this.p.stdin.write(JSON.stringify({ id, op, ...more }) + '\n') })
   }
 
@@ -119,8 +121,8 @@ class Link {
       if (was === c.state || was === undefined || t?.panel.visible) continue
       const who = `${AGENTS[c.agent]}, ${c.project}`
       const go = x => x && open(this.host, c.id)
-      if (c.state === 'waiting') vscode.window.showWarningMessage(`${who}: needs your approval. ${c.title}`, 'Show').then(go)
-      else if (c.state === 'idle' && was === 'running') vscode.window.showInformationMessage(`${who}: done. ${c.title}`, 'Show').then(go)
+      if (c.state === 'waiting') vscode.window.showWarningMessage(tr('{0}: needs your approval. {1}', who, c.title), tr('Show')).then(go)
+      else if (c.state === 'idle' && was === 'running') vscode.window.showInformationMessage(tr('{0}: done. {1}', who, c.title), tr('Show')).then(go)
     }
     this.told = now
     for (const c of this.chats) { const t = tabs.get(this.host + c.id); if (!t) continue; if (!t.c.star !== !c.star) t.post({ ev: 'star', on: !!c.star }); t.name(c) }
@@ -131,11 +133,11 @@ class Link {
 function heavy(l) {
   if (l.load.state !== 'heavy' || Date.now() - (l.warned || 0) < 30 * 60e3) return
   l.warned = Date.now()
-  vscode.window.showWarningMessage(`${l.host} is out of memory${l.load.moving >= 1 ? ` and swapping ${Math.round(l.load.moving)} MB/s` : ''}. Agents and builds there will be slow.`, 'Free Up Memory').then(x => x && vscode.commands.executeCommand('idev.freeMemory', { data: { host: l.host } }))
+  vscode.window.showWarningMessage(tr('{0} is out of memory{1}. Agents and builds there will be slow.', l.host, l.load.moving >= 1 ? tr(' and swapping {0} MB/s', Math.round(l.load.moving)) : ''), tr('Free Up Memory')).then(x => x && vscode.commands.executeCommand('idev.freeMemory', { data: { host: l.host } }))
 }
 
 const conf = k => vscode.workspace.getConfiguration('idev').get(k)
-const link = host => { const l = links.get(host); if (!l) throw Object.assign(new Error(`${host} is not connected`), { offline: true }); return l }
+const link = host => { const l = links.get(host); if (!l) throw Object.assign(new Error(tr('{0} is not connected', host)), { offline: true }); return l }
 
 function sync(hosts) {
   // Máy chưa vào được mà có tab đang mở thì vẫn thử nối, để tab tự sống lại khi máy đó lên.
@@ -160,7 +162,7 @@ const favorites = () => {
   const live = new Set([...links.values()].filter(l => l.told).map(l => l.host))
   return [...chats().filter(c => c.star), ...Object.entries(kept()).filter(([h]) => !live.has(h)).flatMap(([host, all]) => all.map(c => ({ ...c, host, chat: c.id, state: 'idle', up: false })))].sort((a, b) => a.star - b.star)
 }
-const newer = (host, p, old = /unknown request/) => p.catch(e => { throw old.test(e.message) ? new Error(`iDev on ${host} is finishing work on its previous version. Try again when nothing is running there.`) : e })
+const newer = (host, p, old = /unknown request/) => p.catch(e => { throw old.test(e.message) ? new Error(tr('iDev on {0} is finishing work on its previous version. Try again when nothing is running there.', host)) : e })
 const star = (host, id, on) => newer(host, link(host).ask('star', { chat: id, on }))
 // Màu của mọi thứ trên một máy; máy chưa nối được thì dùng màu nhớ từ lần trước.
 const colors = host => links.get(host)?.colors || ctx.globalState.get('colors', {})[host] || {}
@@ -190,7 +192,7 @@ async function forward(l, port) {
   const work = (async () => {
     if (!await free(port) && await elsewhere(l.host, port)) { forwards.set(k, {}); return changed() }
     if (!await free(port) && await byCode(port)) { forwards.set(k, {}); return changed() }
-    if (!await free(port)) throw new Error(`Port ${port} is already used on this machine, so ${l.host}:${port} was not forwarded`)
+    if (!await free(port)) throw new Error(tr('Port {0} is already used on this machine, so {1}:{2} was not forwarded', port, l.host, port))
     // Đi thẳng tới ssh, không qua `idev port`: cần giết đúng tiến trình này khi cổng đóng.
     const sshBin = IS_WIN ? 'ssh' : '/usr/bin/ssh'
     const p = spawn(sshBin, ['-N', '-o', 'BatchMode=yes', '-o', 'ControlMaster=no', '-o', 'ControlPath=none', '-o', 'ExitOnForwardFailure=yes', '-L', `127.0.0.1:${port}:localhost:${port}`, l.host], { stdio: 'ignore', windowsHide: true })
@@ -199,7 +201,7 @@ async function forward(l, port) {
     p.on('error', () => { dead = true })
     p.on('exit', () => { dead = true; if (forwards.get(k) === p) { forwards.delete(k); changed() } })
     while (!dead && Date.now() < end && await free(port)) await new Promise(r => setTimeout(r, 150))
-    if (dead || await free(port)) { p.kill(); throw new Error(`Could not forward ${l.host}:${port}`) }
+    if (dead || await free(port)) { p.kill(); throw new Error(tr('Could not forward {0}:{1}', l.host, port)) }
     forwards.set(k, p); changed()
   })()
   forwards.set('try' + k, work)
@@ -231,7 +233,7 @@ const held = new Set(), SIGNIN = /^(claude\.com|claude\.ai|platform\.claude\.com
 // Agent trên máy từ xa vừa mở trang đăng nhập. Trang đó sẽ gọi về localhost, nên nối cổng trước rồi mới mở ở đây.
 async function signinPage(l, d) {
   const u = new URL(d.url)
-  if (u.protocol !== 'https:' || !SIGNIN.test(u.hostname)) throw new Error(`Unexpected sign-in page: ${u.origin}`)
+  if (u.protocol !== 'https:' || !SIGNIN.test(u.hostname)) throw new Error(tr('Unexpected sign-in page: {0}', u.origin))
   const back = LOCAL.exec(u.searchParams.get('redirect_uri') || '')
   if (back?.[2]) { held.add(l.host + back[2]); await forward(l, Number(back[2])) }
   await away(d.url)
@@ -239,45 +241,45 @@ async function signinPage(l, d) {
 
 async function signIn(host, agent, { switchAccount = false } = {}) {
   const l = link(host), done = new Promise(ok => { (l.logins ??= new Map()).get(agent)?.({ ok: false, why: 'cancelled' }); l.logins.set(agent, ok) })
-  const title = switchAccount ? `Switch ${AGENTS[agent]} account on ${host} in your browser…` : `Sign in to ${AGENTS[agent]} for ${host} in your browser…`
+  const title = switchAccount ? tr('Switch {0} account on {1} in your browser…', AGENTS[agent], host) : tr('Sign in to {0} for {1} in your browser…', AGENTS[agent], host)
   const d = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title, cancellable: true }, async (_, stop) => {
     stop.onCancellationRequested(() => l.ask('login-cancel', { agent }).catch(() => {}))
     await l.ask('login', { agent, switch: switchAccount }); return done
   })
   for (const k of [...held]) if (k.startsWith(host)) held.delete(k)
   prune(l)
-  if (d.ok) vscode.window.showInformationMessage(`Signed in to ${AGENTS[agent]} on ${host}${l.accounts[agent]?.who ? ` as ${l.accounts[agent].who}` : ''}.`)
-  else if (d.why !== 'cancelled') vscode.window.showErrorMessage(`Could not sign in to ${AGENTS[agent]} on ${host}: ${d.why}`)
+  if (d.ok) vscode.window.showInformationMessage(tr('Signed in to {0} on {1}{2}.', AGENTS[agent], host, l.accounts[agent]?.who ? tr(' as {0}', l.accounts[agent].who) : ''))
+  else if (d.why !== 'cancelled') vscode.window.showErrorMessage(tr('Could not sign in to {0} on {1}: {2}', AGENTS[agent], host, d.why))
   return d
 }
 
 async function signOut(host, agent) {
   const l = link(host)
   await l.ask('logout', { agent })
-  vscode.window.showInformationMessage(`Signed out of ${AGENTS[agent]} on ${host}.`)
+  vscode.window.showInformationMessage(tr('Signed out of {0} on {1}.', AGENTS[agent], host))
 }
 
 // Agent gọi `open ...` trên máy từ xa. Trang localhost thì mở luôn; thứ khác phải hỏi, vì nội dung do agent chọn.
 async function show(l, d) {
   try {
     if (LOCAL.test(d.what)) return await browse(l.host, d.what)
-    if (/^https?:/.test(d.what)) { if (await vscode.window.showInformationMessage(`An agent on ${l.host} wants to open ${d.what}`, 'Open') === 'Open') await browse(l.host, d.what); return }
+    if (/^https?:/.test(d.what)) { if (await vscode.window.showInformationMessage(tr('An agent on {0} wants to open {1}', l.host, d.what), tr('Open')) === tr('Open')) await browse(l.host, d.what); return }
     const full = path.posix.resolve(d.cwd, d.what), c = chats().find(c => c.host === l.host && full.startsWith(c.path + '/'))
-    if (!c) return vscode.window.showWarningMessage(`An agent on ${l.host} opened ${full}, which is outside its project.`)
+    if (!c) return vscode.window.showWarningMessage(tr('An agent on {0} opened {1}, which is outside its project.', l.host, full))
     if (tabs.get(l.host + d.in)?.panel.visible) return // nút đã có trong khung chat
-    if (await vscode.window.showInformationMessage(`An agent built ${path.posix.basename(full)} on ${l.host}. Run it on this computer?`, 'Run Here') === 'Run Here') await runHere(c, full)
+    if (await vscode.window.showInformationMessage(tr('An agent built {0} on {1}. Run it on this computer?', path.posix.basename(full), l.host), tr('Run Here')) === tr('Run Here')) await runHere(c, full)
   } catch (e) { vscode.window.showErrorMessage('iDev: ' + e.message) }
 }
 
 async function runHere(c, full) {
-  if (!full.startsWith(c.path + '/') || !/\.app\/?$/.test(full)) throw new Error('not an app in this project')
-  await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Copying ${path.posix.basename(full)}…` }, () => exec(['app', '-H', c.host, c.project, full.slice(c.path.length + 1).replace(/\/$/, '')]))
+  if (!full.startsWith(c.path + '/') || !/\.app\/?$/.test(full)) throw new Error(tr('not an app in this project'))
+  await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: tr('Copying {0}…', path.posix.basename(full)) }, () => exec(['app', '-H', c.host, c.project, full.slice(c.path.length + 1).replace(/\/$/, '')]))
 }
 
 const exec = args => new Promise((ok, no) => {
   const spec = invokeSpec(args)
   const p = spawn(spec.bin, spec.args, { cwd: os.homedir(), windowsHide: true }); let err = ''
-  p.stderr.on('data', d => { err += d }); p.on('error', no); p.on('close', c => c ? no(new Error(err.trim() || `exit ${c}`)) : ok())
+  p.stderr.on('data', d => { err += d }); p.on('error', no); p.on('close', c => c ? no(new Error(err.trim() || tr('exit {0}', c))) : ok())
 })
 
 function fileUri(c, file) {
@@ -303,20 +305,16 @@ class Tab {
     Object.assign(this, { host, id, panel, restored, focus: !restored })
     this.c = [...chats(), ...favorites()].find(c => c.host === host && c.id === id) || { host, id }
     tabs.set(host + id, this)
-    const w = panel.webview, media = vscode.Uri.joinPath(ctx.extensionUri, 'media'), at = f => w.asWebviewUri(vscode.Uri.joinPath(media, f)), nonce = crypto.randomBytes(16).toString('hex')
-    w.options = { enableScripts: true, localResourceRoots: [media] }
-    w.html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src ${w.cspSource}; script-src 'nonce-${nonce}'">
-<link rel="stylesheet" href="${at('chat.css')}"></head><body>
-<script nonce="${nonce}" src="${at('markdown-it.min.js')}"></script><script nonce="${nonce}" src="${at('chat.js')}"></script></body></html>`
+    const w = panel.webview, media = vscode.Uri.joinPath(ctx.extensionUri, 'media')
+    words.page(panel, media, { css: ['chat.css'], js: ['markdown-it.min.js', 'suggest.js', 'chat.js'], images: true, name: () => this.name(this.c) })
     w.onDidReceiveMessage(m => this.take(m).catch(e => { out.appendLine(e.stack || String(e)); this.post({ ev: 'oops', text: e.message }) }))
     panel.onDidDispose(() => { tabs.delete(host + id); look(host, id).then(changed); links.get(host)?.ask('shut', { chat: id }).catch(() => {}) })
     panel.onDidChangeViewState(() => { look(host, id).then(changed); this.active() })
-    this.name(this.c); this.active(); look(host, id)
+    this.active(); look(host, id)
   }
 
   active() { if (this.panel.active) Tab.last = this }
-  name(c) { this.c = { ...this.c, ...c, host: this.host }; this.panel.title = c.title || 'Session'; this.panel.iconPath = vscode.Uri.joinPath(ctx.extensionUri, 'media', `${c.agent || 'idev'}.svg`) }
+  name(c) { this.c = { ...this.c, ...c, host: this.host }; this.panel.title = c.title || tr('Session'); this.panel.iconPath = vscode.Uri.joinPath(ctx.extensionUri, 'media', `${c.agent || 'idev'}.svg`) }
   post(m) { this.panel.webview.postMessage(m) }
 
   async load() {
@@ -325,7 +323,7 @@ class Tab {
     try {
       const got = await l.ask('open', { chat: this.id })
       this.name(got.chat)
-      this.post({ ev: 'full', ...got, host: this.host, id: this.id, agentName: AGENTS[got.chat.agent], focus: this.focus && this.panel.active }); this.focus = false
+      this.post({ ev: 'full', ...got, host: this.host, id: this.id, agentName: AGENTS[got.chat.agent], suggests: conf('suggestModel') !== false, focus: this.focus && this.panel.active }); this.focus = false
     } catch (e) {
       // VS Code khôi phục tab của một session đã bị bỏ khỏi danh sách.
       if (this.restored && e.message === 'no such session') return this.panel.dispose()
@@ -354,10 +352,14 @@ class Tab {
     if (m.do === 'queue') return l.ask('queue', { chat, key: m.key, act: m.act, text: m.text })
     if (m.do === 'permit') return l.ask('permit', { chat, key: m.key, option: m.option })
     if (m.do === 'set') {
-      if (/bypass/i.test(m.v) && await vscode.window.showWarningMessage('Let the agent run every command without asking?', { modal: true, detail: `It works directly on ${this.host}, which also holds your other projects.` }, 'Allow Everything') !== 'Allow Everything') return this.load()
+      if (/bypass/i.test(m.v) && await vscode.window.showWarningMessage(tr('Let the agent run every command without asking?'), { modal: true, detail: tr('It works directly on {0}, which also holds your other projects.', this.host) }, tr('Allow Everything')) !== tr('Allow Everything')) return this.load()
       await l.ask('set', { chat, k: m.k, v: m.v }).catch(e => { this.load(); throw e })
       // Session mới dùng lại lựa chọn gần nhất, trừ chế độ bỏ hỏi.
       if (!/bypass/i.test(m.v)) await ctx.globalState.update('chosen:' + this.c.agent, { ...ctx.globalState.get('chosen:' + this.c.agent, {}), [m.k]: m.v })
+      return
+    }
+    if (m.do === 'suggested') { // chỉ cho session này: gợi ý theo một việc thì không nên thành lựa chọn cho mọi session sau
+      try { await l.ask('set', { chat, k: 'model', v: m.model }); await l.ask('set', { chat, k: 'effort', v: m.effort }) } catch (e) { this.load(); throw e }
       return
     }
     if (m.do === 'file') return openFile(this.c, m.path, m.line)
@@ -396,10 +398,10 @@ async function create(p, agent) {
 
 async function earlier(p, agent) {
   const list = await link(p.host).ask('earlier', { agent, path: p.path })
-  if (!list.length) return vscode.window.showInformationMessage(`No earlier ${AGENTS[agent]} sessions in ${p.name}.`)
-  const x = await vscode.window.showQuickPick(list.map(s => ({ label: s.title, description: s.updated ? new Date(s.updated).toLocaleString() : '', s })), { title: `Earlier ${AGENTS[agent]} Sessions in ${p.name}`, matchOnDescription: true })
+  if (!list.length) return vscode.window.showInformationMessage(tr('No earlier {0} sessions in {1}.', AGENTS[agent], p.name))
+  const x = await vscode.window.showQuickPick(list.map(s => ({ label: s.title, description: s.updated ? new Date(s.updated).toLocaleString(words.now() === 'en' ? undefined : words.locale()) : '', s })), { title: tr('Earlier {0} Sessions in {1}', AGENTS[agent], p.name), matchOnDescription: true })
   if (!x) return
-  const c = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Opening session…' }, () => link(p.host).ask('adopt', { agent, path: p.path, project: p.name, session: x.s.session, title: x.s.title }))
+  const c = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: tr('Opening session…') }, () => link(p.host).ask('adopt', { agent, path: p.path, project: p.name, session: x.s.session, title: x.s.title }))
   open(p.host, c.id)
 }
 

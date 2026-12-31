@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Thử phần đếm của idev-cost trên lịch sử nháp, không đụng lịch sử thật: python3 vscode/test/cost.py bin/idev-cost"""
-import json, os, subprocess, sys, tempfile, time
+import json, os, re, subprocess, sys, tempfile, time
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
 from pathlib import Path
 
 REAL, bad, NOW = os.path.abspath(sys.argv[1]), 0, time.time()
@@ -101,5 +103,11 @@ with tempfile.TemporaryDirectory(dir=Path.home() / ".idev", prefix="thu-") as t:
     put(x, "1.jsonl", call("z", 1, x.home))
     o = everything(t, [x])
     check("without a plan it is USD", o["cells"][0][14] == "api" and not o["limits"], o["cells"])
+# Lời khuyên hiện trên trang Cost qua từ điển: mọi câu, số ít lẫn số nhiều, phải có trong l10n/hosts.json.
+sys.dont_write_bytecode = True; sys.path.insert(0, os.path.dirname(REAL))
+got = SourceFileLoader("co", REAL); m = module_from_spec(spec_from_loader("co", got)); got.exec_module(m)
+shapes = [re.compile(r"[\d,]+".join(re.escape(x) for x in re.split(r"\{\d\}", s))) for k in json.loads((Path(__file__).resolve().parents[1] / "l10n/hosts.json").read_text()) for s in k.split("|")]
+said = [x for _, say, fix in m.ADVICE.values() for x in (fix, *(say.format(calls=f"{n:,} call{'s' * (n > 1)}", compactions=f"{n:,} compaction{'s' * (n > 1)}", times="Once" if n == 1 else f"{n:,} times", first=48) for n in (1, 1234)))]
+check("every piece of advice can be translated", all(any(s.fullmatch(x) for s in shapes) for x in said), str([x for x in said if not any(s.fullmatch(x) for s in shapes)]))
 print("all good" if not bad else f"{bad} failed")
 sys.exit(bad)

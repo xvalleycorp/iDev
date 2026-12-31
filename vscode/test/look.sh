@@ -1,8 +1,8 @@
 #!/bin/bash
-# Thử giao diện trên dự án nháp, trong một VS Code riêng: look.sh <plan|now|built|cost|waiting|audit|shots> THƯ_MỤC_RA. Ảnh chụp nằm trong THƯ_MỤC_RA.
+# Thử giao diện trên dự án nháp, trong một VS Code riêng: look.sh <plan|now|built|deliver|cost|waiting|audit|shots|lang> THƯ_MỤC_RA. Ảnh chụp nằm trong THƯ_MỤC_RA.
 set -u; which=$1 out=$2 here=$(cd "$(dirname "$0")" && pwd) label="" base=""
 rm -rf "$out"; mkdir -p "$out"; demo=$out/demo
-if [ "$which" = shots ]; then python3 "$here/shots-demo.py" "$demo" || exit 1; else python3 "$here/plan-demo.py" "$demo" >/dev/null || exit 1; fi
+if [ "$which" = shots ]; then python3 "$here/shots-demo.py" "$demo" || exit 1; elif [ "$which" = deliver ]; then python3 "$here/deliver-demo.py" "$demo" >/dev/null || exit 1; else python3 "$here/plan-demo.py" "$demo" >/dev/null || exit 1; fi
 [ "$which" = cost ] && { python3 "$here/cost-demo.py" "$demo" || exit 1; }
 [ "$which" = now ] && { python3 "$here/now-demo.py" "$demo" >/dev/null || exit 1; }
 [ "$which" = built ] && { python3 "$here/built-demo.py" "$demo" >/dev/null || exit 1; }

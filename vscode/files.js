@@ -2,13 +2,14 @@
 const vscode = require('vscode')
 const path = require('path').posix
 const chat = require('./chat')
+const { tr } = require('./words')
 
 const EVERY = 10000 // đang nhìn thì hỏi lại mỗi ngần này, vì agent sửa tệp bất cứ lúc nào
-const COLOR = { M: 'modified', A: 'added', U: 'untracked', D: 'deleted', C: 'conflicting', I: 'ignored' }, SAY = { M: 'Changed', A: 'Added', U: 'New, not in git yet', D: 'Deleted', C: 'Conflict', I: 'Ignored by git' }
+const COLOR = { M: 'modified', A: 'added', U: 'untracked', D: 'deleted', C: 'conflicting', I: 'ignored' }, say = k => ({ M: tr('Changed'), A: tr('Added'), U: tr('New, not in git yet'), D: tr('Deleted'), C: tr('Conflict'), I: tr('Ignored by git') })[k]
 let o, ctx, view, at = null, dirs = new Map(), git = {}, sig = '', problem = '', timer, marks = new Map()
 const open = new Set(['']), changed = new vscode.EventEmitter(), painted = new vscode.EventEmitter(), written = new vscode.EventEmitter(), stamps = new Map()
 
-const ask = (p, what, more) => chat.link(p.host).ask('tree', { do: what, path: p.path, ...more }).catch(e => { throw /no such session/.test(e.message) ? new Error(`${p.host} is still running the previous iDev. It switches by itself once no session is working there.`) : e })
+const ask = (p, what, more) => chat.link(p.host).ask('tree', { do: what, path: p.path, ...more }).catch(e => { throw /no such session/.test(e.message) ? new Error(tr('{0} is still running the previous iDev. It switches by itself once no session is working there.', p.host)) : e })
 const badge = name => vscode.Uri.from({ scheme: 'idev-item', authority: at.host, path: path.join(at.path, name) }) // chỉ để có biểu tượng và màu
 const same = (a, b) => a && b && a.host === b.host && a.path === b.path
 
@@ -68,7 +69,7 @@ function show(p) {
 const tree = {
   onDidChangeTreeData: changed.event,
   async getChildren(n) {
-    if (!at) return []
+    if (!at) return n ? [] : [Object.assign(new vscode.TreeItem(tr('Choose Project')), { iconPath: new vscode.ThemeIcon('folder-opened'), tooltip: tr('Click a project above to see its files here.'), description: tr('Click a project above to see its files here.'), command: { command: 'idev.filesOf', title: '' } })]
     if (problem && !n) return [Object.assign(new vscode.TreeItem(problem), { iconPath: new vscode.ThemeIcon('warning', new vscode.ThemeColor('list.warningForeground')), tooltip: problem })]
     const here = n ? n.rel : ''; open.add(here)
     if (!dirs.has(here)) { try { if (!await load([here])) return [] ; painted.fire(undefined) } catch (e) { if (!n) { problem = e.message; return tree.getChildren() } throw e } }
@@ -77,10 +78,10 @@ const tree = {
     return [...d.rows.map(([name, kind, link]) => {
       const rel = path.join(here, name), dir = kind === 'd', uri = badge(rel), s = stateOf(rel), x = new vscode.TreeItem(uri, dir ? 1 : 0)
       return Object.assign(x, {
-        id: at.host + at.path + '/' + rel, rel, p: at, label: name, iconPath: dir ? vscode.ThemeIcon.Folder : vscode.ThemeIcon.File, description: link ? 'link' : '', tooltip: [rel, SAY[s]].filter(Boolean).join('\n'),
+        id: at.host + at.path + '/' + rel, rel, p: at, label: name, iconPath: dir ? vscode.ThemeIcon.Folder : vscode.ThemeIcon.File, description: link ? tr('link') : '', tooltip: [rel, say(s)].filter(Boolean).join('\n'),
         contextValue: `${dir ? 'dir' : 'file'} ${self ? 'here' : 'away'}${!dir && 'MACD'.includes(s || '-') ? ' changed' : ''}`, ...(dir ? {} : { command: { command: 'idev.openFile', title: '', arguments: [at, rel] } }),
       })
-    }), ...(d.more ? [Object.assign(new vscode.TreeItem(`${d.more} more not shown`), { iconPath: new vscode.ThemeIcon('ellipsis') })] : [])]
+    }), ...(d.more ? [Object.assign(new vscode.TreeItem(tr('{0} more not shown', d.more)), { iconPath: new vscode.ThemeIcon('ellipsis') })] : [])]
   },
   getTreeItem: n => n,
 }
@@ -98,21 +99,21 @@ const disk = {
   async stat(uri) { try { const s = await stat(uri); stamps.set(uri.toString(), s.mtime); return { type: s.dir ? 2 : 1, ctime: 0, mtime: s.mtime, size: s.size, permissions: vscode.FilePermission.Readonly } } catch (e) { throw /No such file/.test(e.message) ? vscode.FileSystemError.FileNotFound(uri) : vscode.FileSystemError.Unavailable(e.message) } },
   async readFile(uri) { const [p, name] = where(uri); try { return Buffer.from(await ask(p, 'data', { name }), 'base64') } catch (e) { throw vscode.FileSystemError.Unavailable(e.message) } },
   readDirectory: () => [],
-  ...Object.fromEntries(['createDirectory', 'writeFile', 'delete', 'rename'].map(k => [k, uri => { throw vscode.FileSystemError.NoPermissions('Read-only here. Open the project to edit its files.') }])),
+  ...Object.fromEntries(['createDirectory', 'writeFile', 'delete', 'rename'].map(k => [k, uri => { throw vscode.FileSystemError.NoPermissions(tr('Read-only here. Open the project to edit its files.')) }])),
 }
 
 const DO = {
   openFile: (p, rel) => vscode.commands.executeCommand('vscode.open', chat.fileUri(p, rel), { preview: true }), // vscode.open để ảnh, PDF mở bằng đúng trình xem
   filesHere: async n => { await show(n.data); await vscode.commands.executeCommand('idev.files.focus') },
-  filesOf: async () => { const p = await o.pickProject(null, 'Switch Files To'); if (p) await show(p) },
+  filesOf: async () => { const p = await o.pickProject(null, tr('Switch Files To')); if (p) await show(p) },
   filesRefresh: () => refresh(),
   goToFile: async () => {
     if (!at) await DO.filesOf(); if (!at) return
     const p = at, names = await ask(p, 'names')
-    const x = await vscode.window.showQuickPick(names.map(n => ({ label: path.basename(n), description: path.dirname(n) === '.' ? '' : path.dirname(n), n })), { title: `Go to File in ${p.name}`, matchOnDescription: true })
+    const x = await vscode.window.showQuickPick(names.map(n => ({ label: path.basename(n), description: path.dirname(n) === '.' ? '' : path.dirname(n), n })), { title: tr('Go to File in {0}', p.name), matchOnDescription: true })
     if (x) await DO.openFile(p, x.n)
   },
-  fileChanges: async n => o.page(`${n.rel}.diff`, await ask(n.p, 'diff', { name: n.rel }) || 'No changes since the last commit.', 'diff'),
+  fileChanges: async n => o.page(`${n.rel}.diff`, await ask(n.p, 'diff', { name: n.rel }) || tr('No changes since the last commit.'), 'diff'),
   filePath: n => vscode.env.clipboard.writeText(path.join(n.p.path, n.rel)),
   fileRelative: n => vscode.env.clipboard.writeText(n.rel),
   fileFinder: n => vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(path.join(n.p.path, n.rel))),
@@ -127,10 +128,11 @@ function activate(context, tools) {
     vscode.window.registerFileDecorationProvider({ onDidChangeFileDecorations: painted.event, provideFileDecoration: u => {
       if (u.scheme !== 'idev-item' || !at) return
       const m = marks.get(u.toString()), k = m?.k || stateOf(path.relative(at.path, u.path)); if (!k) return
-      return { badge: k === 'I' ? undefined : m && !m.own ? '●' : k, color: new vscode.ThemeColor(`gitDecoration.${COLOR[k]}ResourceForeground`), tooltip: m && !m.own ? 'Contains changes' : SAY[k] }
+      return { badge: k === 'I' ? undefined : m && !m.own ? '●' : k, color: new vscode.ThemeColor(`gitDecoration.${COLOR[k]}ResourceForeground`), tooltip: m && !m.own ? tr('Contains changes') : say(k) }
     } }),
     vscode.workspace.registerFileSystemProvider('idev-file', disk, { isReadonly: true, isCaseSensitive: true }))
   const was = ctx.workspaceState.get('files'); if (was) show(was)
 }
 
-module.exports = { activate, show, refresh, tree, DO, current: () => at, view: () => view, state: stateOf }
+const name = () => { view.title = tr('Files') }
+module.exports = { activate, name, show, refresh, tree, DO, current: () => at, view: () => view, state: stateOf }

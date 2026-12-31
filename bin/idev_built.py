@@ -201,7 +201,8 @@ def state(project: Path, runs: list[dict], maps: list[dict], since, auto: bool) 
     for a in got:
         rows = a.pop("rows")
         a.update(n=len(rows), fine=sum(r["owner"] == "fine" for r in rows), wrong=sum(r["owner"] == "wrong" for r in rows), asks=sum(bool(r["ask"]) and not r["small"] and r["owner"] != "wrong" for r in rows), left=left.get(a["slug"], []))
-    return {"areas": got, "loose": loose, "asks": asks, "running": say, "failed": error and {"area": bad.get("area", ""), "error": error}, "mapped": bool(mapped), "auto": auto}
+    took = sorted((t["updated"] - t["started"]) / 60 for t in runs[-12:] if t.get("wrote"))  # cả đọc, bác thử và sửa
+    return {"pace": round(took[len(took) // 2], 1) if took else 0, "areas": got, "loose": loose, "asks": asks, "running": say, "failed": error and {"area": bad.get("area", ""), "error": error}, "mapped": bool(mapped), "auto": auto}
 
 
 # ------------------------------------------------------------------ lời giao và lời đáp

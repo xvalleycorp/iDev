@@ -4,7 +4,7 @@ const Module = require('module'), { spawnSync } = require('child_process'), fs =
 const off = () => ({ dispose() {} }), said = []
 const panel = () => { const p = { visible: true, active: true, reveal() {}, dispose() { p.gone?.() }, onDidDispose: f => { p.gone = f }, onDidChangeViewState: off, webview: { cspSource: '', asWebviewUri: u => u, postMessage: m => { said.push(m) }, onDidReceiveMessage: f => { p.type = f } } }; return p }
 let last, restore
-const vscode = { Uri: { joinPath: (...a) => a.join('/') }, ViewColumn: {}, window: { createWebviewPanel: () => last = panel(), onDidChangeWindowState: off, registerWebviewPanelSerializer: (_, s) => { restore = s; return off() } }, workspace: { getConfiguration: () => ({ get: () => false }) } }
+const vscode = { env: { language: 'en' }, Uri: { joinPath: (...a) => a.join('/') }, ViewColumn: {}, window: { createWebviewPanel: () => last = panel(), onDidChangeWindowState: off, registerWebviewPanelSerializer: (_, s) => { restore = s; return off() } }, workspace: { getConfiguration: () => ({ get: () => false }) } }
 const load = Module._load; Module._load = (n, ...a) => n === 'vscode' ? vscode : load(n, ...a)
 const chat = require(process.env.IDEV_TEST_CHAT || '../chat.js'), nap = ms => new Promise(r => setTimeout(r, ms))
 const until = async (f, ms = 15000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await f()) return true; await nap(50) } return false }
@@ -29,8 +29,8 @@ const alive = () => fs.readFileSync(pids, 'utf8').trim().split('\n').filter(p =>
 
 
 ;(async () => {
-  let scans = 0; const seen = ev => said.filter(m => m.ev === ev)
-  chat.activate({ subscriptions: [], extensionUri: '', globalState: { get: (k, d) => d, update: async () => {} } }, { out: { appendLine() {} }, program: () => fake, changed() {}, rescan: async () => { scans++ } })
+  const saved = []; let scans = 0; const seen = ev => said.filter(m => m.ev === ev)
+  chat.activate({ subscriptions: [], extensionUri: '', globalState: { get: (k, d) => d, update: async (k, v) => { if (k.startsWith('chosen:')) saved.push(v) } } }, { out: { appendLine() {} }, program: () => fake, changed() {}, rescan: async () => { scans++ } })
   const host = [{ name: 'm1', info: { ok: true } }], down = [{ name: 'm1', info: { ok: false } }], l = () => chat.links.get('m1')
   try {
     // Hỏng một lần, rồi quét lại và bấm vào cửa sổ trong lúc đang nối lại: vẫn chỉ một kết nối.
@@ -44,6 +44,12 @@ const alive = () => fs.readFileSync(pids, 'utf8').trim().split('\n').filter(p =>
     const type = (key, text) => last.type({ do: 'send', key, text, images: [] })
     type('k1', 'one'); await until(() => seen('sent').length); check('a message goes through', (await texts()).join() === 'one')
     type('k1', 'one'); await nap(500); check('the same message sent twice runs once', (await texts()).join() === 'one', await texts())
+
+    // Gợi ý model: đổi cả model lẫn effort, chỉ cho session này. Tự tay chọn thì mới nhớ cho session sau.
+    const now = async () => (await full()).options.filter(o => o.id !== 'mode').map(o => o.currentValue).join()
+    await last.type({ do: 'suggested', model: 'b', effort: 'high' }); check('a suggestion sets model and effort', await now() === 'b,high', await now())
+    check('and is not kept for the next session', !saved.length, JSON.stringify(saved))
+    await last.type({ do: 'set', k: 'model', v: 'a' }); check('a choice by hand is', saved.at(-1)?.model === 'a', JSON.stringify(saved))
 
     // Ngủ dậy: kết nối còn đó nhưng câm.
     set('mute'); l().again(); await until(() => l().up); fs.writeFileSync(path.join(tmp, 'mute'), ''); await nap(300); said.length = 0
