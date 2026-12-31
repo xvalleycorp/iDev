@@ -2,7 +2,7 @@
 
 All notable changes to the **iDev** VS Code extension are documented in this file.
 
-## [Unreleased]
+## [0.10.7] - 2026-12-31
 
 ### Changed
 - The README, the interface and the messages of `idev` no longer assume that every machine is a Mac.

@@ -2,7 +2,7 @@
   "name": "idev",
   "displayName": "iDev",
   "description": "One place in VS Code for every project, machine (macOS, Windows/WSL2, Linux), and AI agent: Claude Code, Antigravity, and Codex.",
-  "version": "0.10.6",
+  "version": "0.10.7",
   "publisher": "SteveVU",
   "author": {
     "name": "Steve VU",
