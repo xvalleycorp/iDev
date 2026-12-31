@@ -1,0 +1,735 @@
+#!/usr/bin/env python3
+"""Máy này đã dùng bao nhiêu token cho AI, ở dự án nào, và chỗ nào tiết kiệm được.
+
+  idev-cost plan                            ghi lại % gói mà Claude Code vừa thấy (idev-hub gọi đều đặn)
+  idev-cost ids MÁY [SỐ_NGÀY]               mã các lượt gọi có ở máy này. SỐ_NGÀY = 0: từ đầu tuần của gói
+  idev-cost share TỆP...                    phiên được chép giữa các máy: lượt nào tính cho máy nào
+  idev-cost report MÁY [SỐ_NGÀY] < BỎ_RA    JSON của riêng máy này
+  idev-cost merge [DỰ_ÁN] [--json] [--host=MÁY] TỆP...   gộp các máy, kèm lời khuyên (idev cost)
+  idev-cost verify MÁY                      so với con số Claude Code tự tính
+
+Đọc lịch sử mà Claude Code và Antigravity tự ghi trên máy này, chỉ lấy con số, không lấy lời trò chuyện (trừ tên phiên).
+Không gửi gì đi đâu. Lần đầu đọc hết, sau đó chỉ đọc phần mới; kết quả nằm ở ~/.idev/cost.db, xoá lúc nào cũng dựng lại được.
+Mỗi phần tính bằng đúng thứ chủ trả: gói thuê bao tính bằng % giới hạn tuần, API key tính bằng USD theo giá niêm yết, model tự chạy chỉ có token.
+"""
+from __future__ import annotations
+
+import base64
+import glob
+import hashlib
+import json
+import os
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import unquote
+
+HOME = Path.home()
+BASE = Path(os.environ.get("IDEV_HOME") or HOME / ".idev")
+DAY = 86400
+LAYOUT = 3  # đổi cách lưu thì tăng số này, sổ tự dựng lại
+
+# ------------------------------------------------------------------ giá, USD cho một triệu token
+
+PRICED = "2026-12-30"
+SOURCES = ["https://platform.claude.com/docs/en/about-claude/pricing", "https://aistudio.google.com/docs/pricing"]
+SEARCH = 0.01  # mỗi lần tìm web của Claude
+# vào, ghi cache 5 phút, ghi cache 1 giờ, đọc cache, ra. Khớp tên dài nhất trước.
+CLAUDE = {
+    "claude-fable-5-2": (8, 10, 16, 0.20, 40), "claude-mythos-5-2": (8, 10, 16, 0.20, 40), "claude-fable-5-1": (10, 12.5, 20, 0.25, 50), "claude-mythos-5-1": (10, 12.5, 20, 0.25, 50), "claude-fable-5": (10, 12.5, 20, 1, 50),
+    "claude-opus-5-6": (4, 5, 8, 0.20, 20), "claude-opus-5-5": (4, 5, 8, 0.20, 20), "claude-opus-5": (5, 6.25, 10, 0.50, 25), "claude-opus-4-8": (5, 6.25, 10, 0.50, 25), "claude-opus-4-7": (5, 6.25, 10, 0.50, 25),
+    "claude-opus-4-6": (5, 6.25, 10, 0.50, 25), "claude-opus-4-5": (5, 6.25, 10, 0.50, 25),
+    "claude-sonnet-5-6": (2, 2.5, 4, 0.10, 10), "claude-sonnet-5-5": (2, 2.5, 4, 0.10, 10), "claude-sonnet-5": (2, 2.5, 4, 0.20, 10), "claude-sonnet-4-6": (3, 3.75, 6, 0.30, 15), "claude-sonnet-4-5": (3, 3.75, 6, 0.30, 15),
+    "claude-haiku-5-5": (0.10, 0.125, 0.20, 0.01, 0.50), "claude-haiku-4-5": (1, 1.25, 2, 0.10, 5),
+}
+FAST = {"claude-opus-5-5": 2, "claude-opus-5": 2, "claude-fable-5-2": 2}  # chế độ nhanh nhân giá mấy lần
+GEMINI = {  # vào, đọc cache, ra
+    "gemini-4-carbon": (4, 0.20, 20), "gemini-4-neon": (3, 0.15, 15), "gemini-4-hydrogen": (1.5, 0.075, 7.5), "gemini-4-helium": (1.5, 0.075, 7.5), "gemini-3.8-flash": (0.75, 0.075, 3.75), "gemini-3.6-flash": (0.75, 0.075, 3.75),
+    "gemini-3.5-flash-lite": (0.30, 0.03, 2.50), "gemini-3.1-pro": (2, 0.20, 12),
+}
+LATER = (datetime(2027, 1, 1).timestamp(), {"gemini-3.8-flash": (1.5, 0.15, 7.5), "gemini-3.6-flash": (1.5, 0.15, 7.5)})
+NEXT = {"claude-fable-5-1": "claude-fable-5-2", "claude-fable-5": "claude-fable-5-2", "claude-opus-5": "claude-opus-5-6", "claude-opus-4-8": "claude-opus-5-6", "claude-opus-4-7": "claude-opus-5-6", "claude-opus-4-6": "claude-opus-5-6",
+        "claude-opus-4-5": "claude-opus-5-6", "claude-sonnet-4-6": "claude-sonnet-5-6", "claude-sonnet-4-5": "claude-sonnet-5-6", "claude-sonnet-5": "claude-sonnet-5-6", "claude-haiku-4-5": "claude-haiku-5-5"}
+
+
+def family(model: str) -> str:
+    return next((k for k in sorted((*CLAUDE, *GEMINI), key=len, reverse=True) if model == k or model.startswith((k + "-", k + "[", k + "@"))), "")
+
+
+def rates(model: str, ts: float, whole: int) -> tuple | None:
+    """Năm đơn giá cho một lượt gọi có `whole` token đầu vào, hoặc None khi không biết giá."""
+    k = family(model)
+    if k in CLAUDE:
+        r = CLAUDE[k]
+        return tuple(x * 5 for x in r) if k == "claude-haiku-5-5" and whole > 100_000 else r
+    if k in GEMINI:
+        i, c, o = LATER[1].get(k, GEMINI[k]) if ts >= LATER[0] else GEMINI[k]
+        if k == "gemini-3.1-pro" and whole > 200_000:
+            i, c, o = 4, 0.40, 18
+        return (i, i, i, c, o)
+    return None
+
+
+def price(model: str, ts: float, fresh: int, w5: int, w1: int, read: int, out: int, fast: int = 0, search: int = 0) -> float | None:
+    r = rates(model, ts, fresh + w5 + w1 + read)
+    if not r:
+        return None
+    return (fresh * r[0] + w5 * r[1] + w1 * r[2] + read * r[3] + out * r[4]) / 1e6 * (FAST.get(family(model), 1) if fast else 1) + search * SEARCH
+
+
+# ------------------------------------------------------------------ sổ
+
+def ledger() -> sqlite3.Connection:
+    f = BASE / "cost.db"
+    BASE.mkdir(exist_ok=True)
+    con = sqlite3.connect(f, timeout=120)
+    os.chmod(f, 0o600)
+    con.execute("PRAGMA journal_mode=WAL")
+    con.execute("PRAGMA synchronous=OFF")  # sổ dựng lại được, không cần chờ đĩa
+    # Riêng % gói thì không dựng lại được: Claude Code chỉ giữ con số mới nhất. Bảng này không bị xoá khi đổi LAYOUT.
+    con.execute("CREATE TABLE IF NOT EXISTS plan (who TEXT, tier TEXT, ts INTEGER, kind TEXT, scope TEXT, resets INTEGER, pct REAL, PRIMARY KEY (who, kind, scope, resets, pct)) WITHOUT ROWID")
+    if con.execute("PRAGMA user_version").fetchone()[0] != LAYOUT:
+        for t in ("calls", "files", "words", "titles", "own", "compacts", "ways"):
+            con.execute(f"DROP TABLE IF EXISTS {t}")
+        con.execute("CREATE TABLE files (id INTEGER PRIMARY KEY, path TEXT UNIQUE, size INTEGER, mtime REAL, done INTEGER)")
+        con.execute("CREATE TABLE words (id INTEGER PRIMARY KEY, w TEXT UNIQUE)")
+        con.execute("CREATE TABLE titles (session INTEGER PRIMARY KEY, title TEXT)")
+        con.execute("CREATE TABLE own (session INTEGER PRIMARY KEY, models TEXT)")  # Claude Code tự tính, để đối chiếu
+        con.execute("CREATE TABLE calls (id INTEGER PRIMARY KEY, file INTEGER, ts INTEGER, agent INTEGER, model INTEGER, cwd INTEGER, session INTEGER, side INTEGER, fresh INTEGER, w5 INTEGER, w1 INTEGER, read INTEGER, out INTEGER, fast INTEGER, search INTEGER)")
+        con.execute("CREATE TABLE compacts (file INTEGER, ts INTEGER, PRIMARY KEY (file, ts)) WITHOUT ROWID")
+        con.execute("CREATE TABLE ways (session INTEGER PRIMARY KEY, way INTEGER)")
+        con.execute("CREATE INDEX by_ts ON calls(ts)")
+        con.execute(f"PRAGMA user_version={LAYOUT}")
+        con.commit()
+    return con
+
+
+# ------------------------------------------------------------------ gói
+
+WEEK = 7 * DAY
+
+
+def plan_now() -> tuple[str, str, list[tuple]]:
+    """(tài khoản, tên gói, các giới hạn) như Claude Code trên máy này thấy lần cuối. Không hỏi máy chủ, không đọc khoá đăng nhập.
+    Claude Code không công bố chỗ lưu này, nên thiếu gì thì coi như không biết."""
+    try:
+        d = json.loads((HOME / ".claude.json").read_text())
+        a, u = d.get("oauthAccount") or {}, d.get("cachedUsageUtilization") or {}
+        if not a.get("accountUuid"):
+            return "", "", []
+        who, t = hashlib.sha256(a["accountUuid"].encode()).hexdigest()[:12], " ".join(str(a.get(k) or "") for k in ("userRateLimitTier", "organizationRateLimitTier", "organizationType"))
+        m = re.search(r"max_(\d+x)", t)
+        tier = f"Max {m[1]}" if m else next((n for k, n in (("ultra", "Ultra"), ("max", "Max"), ("pro", "Pro"), ("team", "Team"), ("enterprise", "Enterprise")) if k in t), "")
+        got = []
+        if u.get("accountUuid") == a["accountUuid"]:
+            for l in (u.get("utilization") or {}).get("limits") or []:
+                pct = l.get("percent_precise", l.get("percent"))
+                if isinstance(pct, (int, float)) and l.get("resets_at"):
+                    got.append((int(u["fetchedAtMs"] / 1000), str(l.get("group") or l.get("kind")), str(((l.get("scope") or {}).get("model") or {}).get("display_name") or ""), round(stamp(l["resets_at"]) / 60) * 60, float(pct)))
+        return who, tier, got
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return "", "", []
+
+
+def note_plan(con):
+    who, tier, got = plan_now()
+    con.executemany("INSERT INTO plan VALUES (?,?,?,?,?,?,?) ON CONFLICT DO UPDATE SET ts=max(ts, excluded.ts), tier=excluded.tier", [(who, tier, *g) for g in got])
+    con.commit()
+    return who, tier
+
+
+def windows(got: list[dict]) -> list[dict]:
+    """Các tuần có số đo, mới trước. Mọi máy cùng tài khoản dùng chung một giới hạn, nên lấy số mới nhất ở bất kỳ máy nào."""
+    best = {}
+    for g in got:
+        for who, tier, ts, kind, scope, resets, pct in g.get("plan", []):
+            k = (who, kind, scope, resets)
+            if k not in best or ts > best[k]["to"]:
+                best[k] = {"who": who, "tier": tier, "kind": kind, "scope": scope, "resets": resets, "from": resets - (WEEK if kind == "weekly" else 5 * 3600), "to": ts, "pct": pct}
+    now = time.time()
+    return sorted((w for w in best.values() if w["resets"] > (now if w["kind"] != "weekly" else now - 15 * WEEK)), key=lambda w: -w["resets"])
+
+
+LOGIN, KEY, OTHER, CLOUD = 1, 2, 4, 8
+PLAN, API, EITHER, OWN, GOOGLE = "plan", "api", "either", "own", "google"
+
+
+def paid(agent: int, model: str, way: int, tier: str) -> str:
+    """Lượt này trả bằng gì. Claude Code ghi các cách đăng nhập đã dùng trong cả phiên, không ghi cho từng lượt."""
+    if agent:
+        return GOOGLE
+    if family(model) not in CLAUDE:
+        return OWN
+    if way & LOGIN:
+        return EITHER if way & (KEY | CLOUD) else PLAN
+    if way & (KEY | CLOUD):
+        return API
+    if way & OTHER:
+        return OWN
+    return PLAN if tier else API  # lịch sử cũ chưa ghi: theo cách máy này đang đăng nhập
+
+
+def key(*parts) -> int:
+    return int.from_bytes(hashlib.sha1("\0".join(map(str, parts)).encode()).digest()[:8], "big", signed=True)
+
+
+class Book:
+    def __init__(self, con):
+        self.con, self.ids = con, {w: i for i, w in con.execute("SELECT id, w FROM words")}
+
+    def word(self, w: str) -> int:
+        if w not in self.ids:
+            self.ids[w] = self.con.execute("INSERT INTO words (w) VALUES (?)", (w,)).lastrowid
+        return self.ids[w]
+
+    def add(self, rows: list[tuple]):
+        # Một lượt gọi được ghi thành nhiều dòng, dòng sau có số token ra đầy đủ hơn.
+        self.con.executemany("INSERT INTO calls VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET out=max(out, excluded.out), search=max(search, excluded.search), "
+                             "fresh=max(fresh, excluded.fresh), w5=max(w5, excluded.w5), w1=max(w1, excluded.w1), read=max(read, excluded.read)", rows)
+
+
+def new_files(con, paths: list[str]):
+    """(mã tệp, đường dẫn, đã đọc tới đâu) của những tệp có phần mới."""
+    seen = {p: (i, s, m, d) for i, p, s, m, d in con.execute("SELECT id, path, size, mtime, done FROM files")}
+    for p in paths:
+        try:
+            st = os.stat(p)
+        except OSError:
+            continue
+        i, size, mtime, done = seen.get(p, (0, -1, 0, 0))
+        if (size, mtime) == (st.st_size, st.st_mtime):
+            continue
+        if not i:
+            i = con.execute("INSERT INTO files (path, size, mtime, done) VALUES (?,0,0,0)", (p,)).lastrowid
+        yield i, p, done if st.st_size >= max(size, 0) else 0, st
+
+
+def stamp(text: str) -> int:
+    try:
+        return int(datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp())
+    except (ValueError, AttributeError):
+        return 0
+
+
+def read_claude(con, book: Book):
+    for i, path, done, st in new_files(con, glob.glob(str(HOME / ".claude/projects/**/*.jsonl"), recursive=True)):
+        rows, side_file = [], "/subagents/" in path
+        try:
+            f = open(path, "rb")
+        except OSError:
+            continue
+        with f:
+            f.seek(done)
+            for l in f:
+                if not l.endswith(b"\n"):
+                    break  # dòng đang ghi dở, để lần sau
+                done += len(l)
+                if b'"usage"' in l and b'"assistant"' in l:
+                    try:
+                        d = json.loads(l)
+                        m = d["message"] if d.get("type") == "assistant" else {}
+                    except (ValueError, KeyError, TypeError):
+                        continue
+                    u = m.get("usage")
+                    if not isinstance(u, dict) or not m.get("id") or m.get("model") in (None, "<synthetic>"):
+                        continue
+                    n = lambda x: x if isinstance(x, int) and x > 0 else 0
+                    w, w1 = n(u.get("cache_creation_input_tokens")), n((u.get("cache_creation") or {}).get("ephemeral_1h_input_tokens"))
+                    rows.append((key("claude", m["id"]), i, stamp(d.get("timestamp")) or int(st.st_mtime), 0, book.word(m["model"]), book.word(d.get("cwd") or ""), book.word(d.get("sessionId") or Path(path).stem),
+                                 int(bool(d.get("isSidechain")) or side_file), n(u.get("input_tokens")), max(w - w1, 0), w1, n(u.get("cache_read_input_tokens")), n(u.get("output_tokens")), int(u.get("speed") == "fast"),
+                                 n((u.get("server_tool_use") or {}).get("web_search_requests"))))
+                elif b'"compact_boundary"' in l:
+                    try:
+                        d = json.loads(l)
+                    except ValueError:
+                        continue
+                    if d.get("subtype") == "compact_boundary" and d.get("timestamp"):
+                        con.execute("INSERT OR IGNORE INTO compacts VALUES (?,?)", (i, stamp(d["timestamp"])))
+                elif l.startswith(b'{"type":"api-request-route"'):
+                    try:
+                        d = json.loads(l)
+                    except ValueError:
+                        continue
+                    a, b = d.get("provider"), d.get("credential")
+                    way = 0 if b in ("none", "unrecorded", None) else OTHER if a == "customEndpoint" else CLOUD if a != "anthropic" else LOGIN if b == "login" else KEY
+                    if way:
+                        con.execute("INSERT INTO ways VALUES (?,?) ON CONFLICT(session) DO UPDATE SET way = way | excluded.way", (book.word(d.get("sessionId") or Path(path).stem), way))
+                elif l.startswith((b'{"type":"ai-title"', b'{"type":"custom-title"', b'{"type":"cost-state"')):
+                    try:
+                        d = json.loads(l)
+                    except ValueError:
+                        continue
+                    s = book.word(d.get("sessionId") or Path(path).stem)
+                    if d["type"] == "cost-state":
+                        con.execute("INSERT OR REPLACE INTO own VALUES (?,?)", (s, json.dumps({k: v.get("costUSD", 0) for k, v in (d.get("modelUsage") or {}).items()})))
+                    else:
+                        t = next((v for k, v in d.items() if k.lower().endswith("title") and isinstance(v, str)), "")
+                        con.execute("INSERT OR REPLACE INTO titles VALUES (?,?)", (s, " ".join(t.split())[:100]))
+                if len(rows) >= 5000:
+                    book.add(rows)
+                    rows = []
+        book.add(rows)
+        con.execute("UPDATE files SET size=?, mtime=?, done=? WHERE id=?", (st.st_size, st.st_mtime, done, i))
+    con.commit()
+
+
+def varint(b: bytes, i: int) -> tuple[int, int]:
+    v = s = 0
+    while True:
+        x = b[i]
+        i, v, s = i + 1, v | (x & 127) << s, s + 7
+        if x < 128:
+            return v, i
+
+
+def fields(b: bytes) -> dict[int, object]:
+    """Các trường của một thông điệp protobuf, giữ giá trị đầu tiên của mỗi trường."""
+    got, i = {}, 0
+    while i < len(b):
+        k, i = varint(b, i)
+        f, w = k >> 3, k & 7
+        if w == 0:
+            v, i = varint(b, i)
+        elif w == 2:
+            n, i = varint(b, i)
+            v, i = b[i:i + n], i + n
+        elif w in (1, 5):
+            v, i = None, i + (8 if w == 1 else 4)
+        else:
+            raise ValueError
+        got.setdefault(f, v)
+    return got
+
+
+def peek(path: Path, sql: str) -> list | None:
+    """Đọc một sổ SQLite mà chương trình khác đang giữ. Đọc trên bản chép, để không đụng khoá của nó."""
+    with tempfile.TemporaryDirectory(prefix="idev-cost-") as tmp:
+        try:
+            for x in ("", "-wal"):
+                if os.path.exists(f"{path}{x}"):
+                    shutil.copyfile(f"{path}{x}", f"{tmp}/x.db{x}")
+            c = sqlite3.connect(f"{tmp}/x.db")
+            try:
+                return c.execute(sql).fetchall()
+            finally:
+                c.close()
+        except (sqlite3.Error, OSError):
+            return None
+
+
+def read_agy(con, book: Book) -> int:
+    """Antigravity không công bố định dạng này, nên đọc phòng thủ: lạ thì bỏ qua và đếm lại."""
+    root, odd = HOME / ".gemini/antigravity-cli", 0
+    todo = list(new_files(con, glob.glob(str(root / "conversations/*.db"))))
+    about = {r[0]: r for r in peek(root / "conversation_summaries.db", "SELECT conversation_id, title, preview, workspace_uris FROM conversation_summaries") or []} if todo else {}
+    for i, path, _, st in todo:
+        name = Path(path).stem
+        rows = peek(Path(path), "SELECT idx, data FROM gen_metadata")
+        if rows is None:
+            odd += 1
+            continue
+        _, title, preview, where = about.get(name, (name, "", "", ""))
+        m, s, got = re.search(r'file://([^"]+)', where or ""), book.word(name), []
+        cwd = book.word(unquote(m[1]) if m else "")
+        for idx, data in rows:
+            try:
+                top = fields(fields(data)[1])
+                u, model = fields(top[4]), top[19].decode()
+                n = [u.get(k, 0) if isinstance(u.get(k, 0), int) else 0 for k in (2, 5, 3)]
+            except (KeyError, IndexError, ValueError, TypeError, AttributeError):
+                odd += 1
+                continue
+            # Từng lượt không có giờ. Lượt mới thấy lần này thì tính vào lúc cuộc trò chuyện được dùng gần nhất.
+            got.append((key("agy", name, idx), i, int(st.st_mtime), 1, book.word(model), cwd, s, 0, n[0], 0, 0, n[1], n[2], 0, 0))
+        book.add(got)
+        if title or preview:
+            con.execute("INSERT OR REPLACE INTO titles VALUES (?,?)", (s, " ".join((title or preview).split())[:100]))
+        con.execute("UPDATE files SET size=?, mtime=? WHERE id=?", (st.st_size, st.st_mtime, i))
+    con.commit()
+    return odd
+
+
+# ------------------------------------------------------------------ thư mục nào thuộc dự án nào
+
+class Where:
+    def __init__(self, host: str):
+        self.seen, self.host = {}, host
+        f = BASE / "projects.conf"
+        rows = [l.split(None, 2) for l in f.read_text().splitlines() if not l.startswith("#")] if f.exists() else []
+        self.booked = {r[2].strip().rstrip("/"): r[0] for r in rows if len(r) == 3 and r[1] == host}
+
+    def __call__(self, cwd: str) -> tuple[str, str]:
+        """(tên, đường dẫn). Đường dẫn rỗng: không phải một dự án."""
+        if cwd not in self.seen:
+            self.seen[cwd] = self.find(cwd.rstrip("/"))
+        return self.seen[cwd]
+
+    def find(self, cwd: str) -> tuple[str, str]:
+        if not cwd:
+            return "Unknown folder", ""
+        if m := re.match(re.escape(str(BASE)) + r"/work/([^/]+)/", cwd + "/"):  # task của iDev
+            return next(((n, p) for p, n in self.booked.items() if Path(p).name == m[1]), (m[1], ""))
+        best = max((p for p in self.booked if (cwd + "/").startswith(p + "/")), key=len, default="")
+        if best:
+            return self.booked[best], best
+        at = Path(cwd)
+        if str(at).startswith(("/private/tmp", "/tmp", "/private/var/folders", "/var/folders")):
+            return "Temporary folders", ""
+        for d in (at, *at.parents):
+            if d in (HOME, Path("/")):
+                break
+            g = d / ".git"
+            if g.is_dir():
+                return d.name, str(d)
+            if g.is_file():  # worktree: tính cho repo gốc
+                p = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=d, capture_output=True, text=True)
+                main = str(Path(p.stdout.strip()).parent) if p.returncode == 0 else str(d)
+                return self.booked.get(main, Path(main).name), main
+        if at == HOME:
+            return "Home folder", ""
+        if HOME in at.parents:
+            part = at.relative_to(HOME).parts
+            return "~/" + "/".join(part[:1] if part[0].startswith(".") else part[:2]), ""
+        return cwd, ""
+
+
+# ------------------------------------------------------------------ phân tích
+
+LONG, START, BIG = 150_000, 25_000, 20_000
+
+
+def analyse(rows: list[tuple], words: dict[int, str], owner, packed: dict[int, list[int]], pay) -> tuple[dict, dict]:
+    """Chỗ tốn thêm mà không thêm kết quả. Trả về {(dự án, loại): …} và số liệu từng phiên.
+    Các khoản đo theo cách khác nhau và có thể chồng lên nhau, nên không được cộng lại."""
+    found, talks, last, first = {}, {}, {}, {}
+
+    def note(who, kind, save, ses, **more):
+        f = found.setdefault((who, kind, how), {"save": 0.0, "n": 0, "sessions": {}})
+        f["save"] += save
+        f["n"] += 1
+        f["sessions"][ses] = f["sessions"].get(ses, 0) + save
+        for k, v in more.items():
+            f[k] = f.get(k, 0) + v
+
+    for r in rows:  # cũ trước
+        _, file, ts, agent, model, cwd, ses, side, fresh, w5, w1, read, out, fast, search = r
+        name, who, whole = words[model], owner(words[cwd])[0], fresh + w5 + w1 + read
+        rate, how = rates(name, ts, whole), pay(r)
+        cost = price(name, ts, fresh, w5, w1, read, out, fast, search) or 0
+        t = talks.setdefault(ses, {"cost": 0.0, "calls": 0, "peak": 0, "from": ts, "to": ts, "who": who, "agent": agent, "models": {}, "side": 0.0, "cwd": cwd, "pay": how, "tokens": 0})
+        t["tokens"] += whole + out
+        t["cost"] += cost
+        t["calls"] += 1
+        t["peak"], t["to"] = max(t["peak"], whole), max(t["to"], ts)
+        t["models"][name] = t["models"].get(name, 0) + cost
+        t["side"] += cost if side else 0
+        if not rate or agent:
+            continue
+        was, last[file] = last.get(file), (ts, name, whole, w1 > 0)
+        write = w5 + w1
+        if was and write >= BIG and read < was[2] * 0.5 and whole > was[2] * 0.6:  # ngữ cảnh còn đó mà phải nạp lại từ đầu
+            gap, again = ts - was[0], min(write, was[2])
+            extra = again * ((rate[1] * w5 + rate[2] * w1) / write - rate[3]) / 1e6
+            note(who, "packed" if any(was[0] <= x <= ts for x in packed.get(file, [])) else "switch" if was[1] != name else "idle" if gap > (3600 if was[3] else 300) else "reset", extra, ses)
+        if whole > LONG and not side:
+            note(who, "long", (min(read, whole - LONG) * rate[3]) / 1e6, ses, peak=0)
+        if fast and family(name) in FAST:
+            note(who, "fast", cost - (cost - search * SEARCH) / FAST[family(name)] - search * SEARCH, ses)
+        k = family(name)
+        if k in NEXT and (less := cost - (price(NEXT[k], ts, fresh, w5, w1, read, out, 0, search) or 0)) > 0:
+            note(who, "older", less, ses)
+        if side and (k.startswith(("claude-fable", "claude-opus", "claude-mythos"))) and (less := cost - (price("claude-sonnet-5-6", ts, fresh, w5, w1, read, out, 0, search) or 0)) > 0:
+            note(who, "helpers", less, ses, spent=cost)
+        if not side:
+            if file not in first:
+                first[file] = whole if read < whole and whole < 120_000 and not was else 0
+                if first[file] > START:
+                    note(who, "start", (first[file] - START) * rate[2 if w1 else 1] / 1e6, ses, first=first[file], opened=1)
+            elif first[file] > START and read >= first[file]:
+                note(who, "start", (first[file] - START) * rate[3] / 1e6, ses)
+    return found, talks
+
+
+def start_of(days: int, weeks: list[dict] = ()) -> float:
+    if not days:  # tuần này của gói; không có gói thì bảy ngày
+        now = time.time()
+        return next((w["from"] for w in weeks if w["kind"] == "weekly" and w["from"] <= now < w["resets"]), now - WEEK)
+    return datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp() - (days - 1) * DAY
+
+
+def ids(host: str, days: int) -> dict:
+    """Đọc phần mới, rồi cho biết máy này giữ những lượt gọi nào. `mine`: chạy trong thư mục nhà của máy này."""
+    con = ledger()
+    who, tier = note_plan(con)
+    book = Book(con)
+    con.execute("BEGIN IMMEDIATE")  # hai lần gọi cùng lúc thì lần sau chờ rồi chỉ đọc phần mới
+    odd = 0
+    for f in (read_claude, read_agy):
+        odd = f(con, book) or 0
+    home, got = {i for w, i in book.ids.items() if (w + "/").startswith(f"{HOME}/")}, {True: bytearray(), False: bytearray()}
+    for i, cwd in con.execute("SELECT id, cwd FROM calls WHERE ts >= ?", (min([start_of(days) - days * DAY if days else time.time() - 2 * WEEK, *(x - WEEK for x, in con.execute("SELECT resets FROM plan WHERE kind = 'weekly' AND resets > ?", (time.time() - 15 * WEEK,)))]),)):
+        got[cwd in home] += i.to_bytes(8, "big", signed=True)[:6]
+    seen = con.execute("SELECT who, tier, max(ts), kind, scope, resets, max(pct) FROM plan WHERE who = ? GROUP BY kind, scope, resets", (who,)).fetchall()
+    con.close()
+    return {"host": host, "odd": odd, "who": who, "tier": tier, "plan": seen, "mine": base64.b64encode(got[True]).decode(), "other": base64.b64encode(got[False]).decode()}
+
+
+def split6(text: str) -> set[bytes]:
+    b = base64.b64decode(text)
+    return {b[n:n + 6] for n in range(0, len(b), 6)}
+
+
+def share(got: list[dict]) -> dict[str, str]:
+    """Với mỗi máy, những lượt phải bỏ ra vì tính cho máy khác. Ưu tiên máy có đúng thư mục nhà đó, rồi tới thứ tự máy."""
+    taken, out = set(), {g["host"]: set() for g in got}
+    for part in ("mine", "other"):
+        for g in got:
+            have = split6(g[part])
+            out[g["host"]] |= have & taken
+            taken |= have
+    return {h: base64.b64encode(b"".join(sorted(v))).decode() for h, v in out.items()}
+
+
+def report(host: str, days: int, drop: set[bytes] = frozenset(), odd: int = 0, weeks: list[dict] = (), tier: str = "") -> dict:
+    began, con = time.time(), ledger()
+    words, owner, since = dict(con.execute("SELECT id, w FROM words")), Where(host), start_of(days, weeks)
+    ours = lambda rows: [r for r in rows if r[0].to_bytes(8, "big", signed=True)[:6] not in drop]
+    before, ways = since - (days * DAY or began - since), dict(con.execute("SELECT session, way FROM ways"))
+    pay = lambda r: paid(r[3], words[r[4]], ways.get(r[6], 0), tier)
+    rows = ours(con.execute("SELECT * FROM calls WHERE ts >= ? ORDER BY ts, id", (since,)))
+    titles, cells, blank = dict(con.execute("SELECT session, title FROM titles")), {}, {}
+    paths = {}
+    for r in rows:
+        name, path = owner(words[r[5]])
+        paths.setdefault(name, path)
+        c = price(words[r[4]], r[2], *r[8:13], r[13], r[14])
+        if c is None:
+            blank[words[r[4]]] = blank.get(words[r[4]], 0) + sum(r[8:13])
+        k = (name, time.strftime("%Y-%m-%d", time.localtime(r[2])), r[3], words[r[4]], r[7], pay(r))
+        x = cells.setdefault(k, [0, 0, 0, 0, 0, 0.0, 0.0, 0.0])
+        # Tiền nạp ngữ cảnh, tiền đọc lại ngữ cảnh; phần còn lại là tiền viết.
+        load, reread = (price(words[r[4]], r[2], *r[8:11], 0, 0, r[13]) or 0, price(words[r[4]], r[2], 0, 0, 0, r[11], 0, r[13]) or 0)
+        for n, v in enumerate((1, r[8] + r[9] + r[10], r[11], r[12], r[14], c or 0, load, reread)):
+            x[n] += v
+    past = {}
+    for r in ours(con.execute("SELECT * FROM calls WHERE ts >= ? AND ts < ?", (before, since))):
+        name = owner(words[r[5]])[0]
+        past[name] = past.get(name, 0) + (price(words[r[4]], r[2], *r[8:13], r[13], r[14]) or 0)
+    packed: dict[int, list[int]] = {}
+    for f, ts in con.execute("SELECT file, ts FROM compacts WHERE ts >= ?", (since,)):
+        packed.setdefault(f, []).append(ts)
+    found, talks = analyse(rows, words, owner, packed, pay)
+    # Mỗi giới hạn đo được: máy này đã góp bao nhiêu vào đó, tính tới đúng lúc đo.
+    parts = []
+    for w in weeks:
+        got = 0.0
+        for r in ours(con.execute("SELECT * FROM calls WHERE ts >= ? AND ts <= ? AND agent = 0", (w["from"], w["to"]))):
+            if pay(r) == PLAN and (not w["scope"] or w["scope"].lower() in words[r[4]]):
+                got += price(words[r[4]], r[2], *r[8:13], r[13], r[14]) or 0
+        parts.append(round(got, 5))
+    top = lambda d, n=5: sorted(d, key=lambda s: -d[s])[:n]
+    keep = {s for f in found.values() for s in top(f["sessions"])}
+    for name in paths:
+        keep |= set(top({s: t["cost"] for s, t in talks.items() if t["who"] == name}, 8))
+    oldest = con.execute("SELECT min(ts) FROM calls").fetchone()[0]
+    out = {
+        "host": host, "days": days, "since": since, "oldest": oldest, "priced": PRICED, "sources": SOURCES, "took": 0, "odd": odd, "unpriced": blank, "paths": paths, "past": {k: round(v, 4) for k, v in past.items()},
+        "tier": tier, "google": (BASE / "agy-plan").read_text().strip() if (BASE / "agy-plan").exists() else "", "weeks": parts, "unsure": any(not ways.get(r[6]) for r in rows if not r[3]),
+        "cells": [[*k[:5], *v[:5], *(round(y, 5) for y in v[5:]), k[5]] for k, v in sorted(cells.items())],
+        "sessions": [{"id": words[s], "title": titles.get(s, ""), "project": t["who"], "agent": ("claude", "agy")[t["agent"]], "cost": round(t["cost"], 4), "calls": t["calls"], "peak": t["peak"], "from": t["from"], "to": t["to"], "side": round(t["side"], 4), "pay": t["pay"], "tokens": t["tokens"],
+                      "model": max(t["models"], key=t["models"].get)} for s, t in talks.items() if s in keep],
+        "findings": [{"project": w, "kind": k, "pay": h, "n": f["n"], "save": round(f["save"], 4), "sessions": [words[s] for s in top(f["sessions"])], "in": len(f["sessions"]), **{x: round(f[x], 4) for x in ("spent", "first", "opened") if x in f}} for (w, k, h), f in found.items() if f["save"] >= 0.01],
+    }
+    con.close()
+    out["took"] = round(time.time() - began, 1)
+    return out
+
+
+ADVICE = {  # loại: (lãng phí hay lựa chọn, chuyện gì xảy ra, làm gì)
+    "long": ("waste", "{calls} carried more than 150k tokens of conversation", "Every step rereads the whole conversation. Press Compact when a session passes 150k tokens, or start a new session for each piece of work."),
+    "idle": ("waste", "{times} a session went on after its cache had expired", "The whole conversation was loaded again in full. Compact before you leave a long session, or go on in a new one that starts from a short summary."),
+    "packed": ("waste", "{compactions} left the session more than 60% as full as before", "It fills up again within minutes and the rest is loaded again each time. Start a new session for the next piece of work, and cut what a session opens with: CLAUDE.md, skills, MCP servers."),
+    "switch": ("waste", "{times} the model changed in the middle of a session", "Another model cannot use the cache, so everything is loaded again. Choose the model when you start, and give a side job for another model to a new session or task."),
+    "reset": ("waste", "{times} the conversation was loaded again while work went on", "Usually something near its beginning changed: tools, MCP servers, plugins or CLAUDE.md. Change those between sessions."),
+    "start": ("waste", "Sessions here open with about {first}k tokens before any work", "Shorten CLAUDE.md, and turn off MCP servers and plugins this project does not use. /context in a session shows what takes the space."),
+    "fast": ("choice", "{calls} in fast mode", "The same model, quicker, at twice the price or use. Turn it off for work you do not wait for."),
+    "older": ("choice", "{calls} to older models, which use more than the current one", "Choose the current model of the same family. The saving assumes the same number of tokens."),
+    "helpers": ("choice", "Subagents ran on the largest models", "Searching and reading rarely need them. Set CLAUDE_CODE_SUBAGENT_MODEL to a Sonnet model in this project's .claude/settings.json, under env, and compare the results. The saving assumes the same number of tokens."),
+}
+KINDS = list(ADVICE)
+
+
+def usd(x: float) -> str:
+    return f"${x:,.0f}" if x >= 100 else f"${x:.2f}"
+
+
+def many(n: float) -> str:
+    return next((f"{n / d:.{0 if n >= 10 * d else 1}f}{u}" for d, u in ((1e9, "B"), (1e6, "M"), (1e3, "k")) if n >= d), str(int(n)))
+
+
+def percent(x: float) -> str:
+    return f"{x:.0f}%" if x >= 10 else f"{x:.1f}%" if x >= 0.1 else "under 0.1%"
+
+
+def merge(got: list[dict], weeks: list[dict], only: str = "", at: str = "") -> dict:
+    """Mọi máy trong một bảng. Dự án cùng tên ở hai máy vẫn là hai dòng.
+    Anthropic không công bố một token bằng bao nhiêu % gói. Con số % của cả tuần là số đo; phần của từng dự án là chia số đó theo giá API của token."""
+    now = time.time()
+    o = {"at": now, "days": max((g["days"] for g in got), default=0), "since": min((g["since"] for g in got), default=0), "priced": PRICED, "sources": SOURCES, "hosts": [], "projects": [], "cells": [], "sessions": [], "findings": [], "unpriced": {}}
+    o["weeks"] = round(max(1.0, (now - o["since"]) / WEEK), 3) if got else 1
+    limits, rate = [], {}  # rate: tài khoản -> [(từ, đến, % cho một USD giá API)], tuần mới trước
+    for n, w in enumerate(weeks):
+        used = sum(g["weeks"][n] for g in got if g.get("who") == w["who"])
+        if w["kind"] == "weekly" and not w["scope"] and used > 0 and w["pct"] >= 1:
+            rate.setdefault(w["who"], []).append((w["from"], w["resets"], w["pct"] / used))
+        if w["resets"] > now:
+            gone = (w["to"] - w["from"]) / (w["resets"] - w["from"])
+            limits.append({**{k: w[k] for k in ("tier", "kind", "scope", "resets", "from", "to", "pct")}, "pace": round(w["pct"] / gone, 1) if w["kind"] == "weekly" and gone > 0.15 else None})
+    o["google"] = next((g["google"] for g in got if g.get("google")), "")
+    o["limits"], o["guess"] = sorted(limits, key=lambda x: (x["kind"] != "weekly", x["scope"])), False
+    for g in got:
+        h, sums, mine = g["host"], {}, rate.get(g.get("who"), [])
+
+        def share_of(ts: float, cost: float, how: str) -> float | None:
+            if how != PLAN or not mine:
+                return None
+            k = next((k for a, b, k in mine if a <= ts < b), None)
+            o["guess"] |= k is None and cost > 0
+            return round(cost * (k or mine[0][2]), 5)
+
+        if at and h != at:
+            continue
+        o["hosts"].append({"name": h, "oldest": g["oldest"], "odd": g["odd"], "tier": g.get("tier", ""), "unsure": g.get("unsure", False)})
+        for c in g["cells"]:
+            if not only or c[0] == only:
+                pct = share_of(max(datetime.fromisoformat(c[1]).timestamp() + DAY / 2, g["since"]), c[10], c[13])
+                x = sums.setdefault(c[0], {"cost": 0.0, "plan": 0.0, "api": 0.0, "either": 0.0, "tokens": 0})
+                x["cost"] += c[10]
+                x["tokens"] += c[6] + c[7] + c[8]
+                x["plan"] += pct or 0
+                if c[13] in (API, EITHER):
+                    x[c[13]] += c[10]
+                o["cells"].append([h, *c, pct])
+        for name in {*sums, *(k for k in g["past"] if not only or k == only)}:
+            x = sums.get(name, {"cost": 0, "plan": 0, "api": 0, "either": 0, "tokens": 0})
+            o["projects"].append({"host": h, "name": name, "path": g["paths"].get(name, ""), "past": g["past"].get(name, 0), **{k: round(v, 4) for k, v in x.items()}})
+        o["sessions"] += [{**s, "host": h, "plan": share_of(s["to"], s["cost"], s["pay"])} for s in g["sessions"] if not only or s["project"] == only]
+        for f in g["findings"]:
+            if only and f["project"] != only:
+                continue
+            kind, say, fix = ADVICE[f["kind"]]
+            o["findings"].append({**f, "host": h, "class": kind, "fix": fix, "plan": share_of(now, f["save"], f["pay"]), "say": say.format(**{w + "s": f"{f['n']:,} {w}" + "s" * (f["n"] > 1) for w in ("call", "compaction")}, times="Once" if f["n"] == 1 else f"{f['n']:,} times", first=round(f.get("first", 0) / max(f.get("opened", 1), 1) / 1000))})
+        for m, n in g["unpriced"].items():
+            o["unpriced"][m] = o["unpriced"].get(m, 0) + n
+    o["projects"].sort(key=lambda p: (-p["cost"], -p["tokens"]))
+    o["findings"].sort(key=lambda f: -f["save"])
+    o["sessions"].sort(key=lambda s: (-s["cost"], -s["tokens"]))
+    o["cost"], o["past"] = round(sum(p["cost"] for p in o["projects"]), 4), round(sum(p["past"] for p in o["projects"]), 4)
+    # Kỳ trước chỉ so được khi lịch sử của mọi máy có đủ cả kỳ đó.
+    o["full"] = all(g["oldest"] and g["oldest"] <= 2 * g["since"] - now + DAY for g in got if g["cells"])
+    return o
+
+
+def amount(o: dict, how: str, cost: float, plan: float | None, tokens: float | None = None) -> str:
+    """Một khoản, bằng đơn vị của đúng cách trả."""
+    t = f"{many(tokens)} tokens" if tokens is not None else ""
+    if how == PLAN and plan is not None:
+        a = f"about {percent(plan / o['weeks'])} of a week's limit"
+    elif how == API:
+        a = usd(cost)
+    elif how == EITHER:
+        a = f"up to {usd(cost)} by API key"
+    else:
+        return t or "no price"
+    return ", ".join(x for x in (a, t) if x)
+
+
+def as_text(o: dict, only: str) -> str:
+    each = " a week" if o["weeks"] > 1 else ""
+    out = [f"{only or 'All projects'}, " + (f"last {o['days']} days" if o["days"] else "since " + time.strftime("%a %d %b %H:%M", time.localtime(o["since"]))), ""]
+    for l in o["limits"]:
+        name = f"{l['scope'] + ' ' if l['scope'] else ''}{'weekly' if l['kind'] == 'weekly' else '5-hour'} limit"
+        out.append(f"Claude {l['tier']}, {name}: {percent(l['pct'])} used, resets {time.strftime('%a %d %b %H:%M', time.localtime(l['resets']))}" + (f", at this pace {percent(l['pace'])} by then" if l["pace"] else "") + f" (seen {max(0, round((o['at'] - l['to']) / 60))} min ago)")
+    out += [""] if o["limits"] else []
+    ways = {}
+    for c in o["cells"]:
+        x = ways.setdefault(c[14], [0.0, 0.0, 0])
+        x[0] += c[11]; x[1] += c[15] or 0; x[2] += c[7] + c[8] + c[9]
+    names = {PLAN: "On the Claude plan", API: "Paid by API key", EITHER: "Plan or API key, Claude Code recorded both in these sessions", OWN: "Own models and endpoints", GOOGLE: f"Antigravity, {o['google'] or 'Google sign-in'}, share of the plan not reported"}
+    rated = any(l["kind"] == "weekly" for l in o["limits"])
+    for how in (PLAN, API, EITHER, OWN, GOOGLE):
+        if how in ways:
+            c, p, t = ways[how]
+            out.append(f"{names[how]}: {amount(o, how, c, p if rated else None, t)}{each if how == PLAN and rated else ''}")
+    if not only:
+        out += ["", "Projects:"] + [f"  {p['name']} ({p['host']}): " + ", ".join(x for x in (f"about {percent(p['plan'] / o['weeks'])}{each}" if p["plan"] else "", usd(p["api"]) if p["api"] else "", f"up to {usd(p['either'])} by API key" if p["either"] >= 0.01 else "", f"{many(p['tokens'])} tokens") if x) for p in o["projects"][:15]]
+    out += ["", "Where to use less (each is an upper estimate and they overlap, do not add them up):"] + ([f"- {amount(o, f['pay'], f['save'], f['plan'])}, {f['project']} ({f['host']}): {f['say']}. {f['fix']}" for f in o["findings"][:10]] or ["- nothing stands out"])
+    out += ["", "The limits are what Claude Code last saw. A project's share is an estimate: the week's use divided by the API price of its tokens. Use in the Claude apps counts toward the same limit and cannot be told apart here."]
+    if o["guess"]:
+        out.append("Weeks before iDev recorded the limit are converted at this week's rate, so treat them as rough.")
+    return "\n".join(out)
+
+
+def verify(host: str) -> str:
+    """Đối chiếu với con số Claude Code tự tính cho từng phiên, trên những model mà nó ghi đủ từng lượt."""
+    con = ledger()
+    words, mine = dict(con.execute("SELECT id, w FROM words")), {}
+    for r in con.execute("SELECT * FROM calls WHERE agent = 0"):
+        k = (r[6], family(words[r[4]]))
+        mine[k] = mine.get(k, 0) + (price(words[r[4]], r[2], *r[8:13], r[13], r[14]) or 0)
+    a = b = n = 0
+    out = []
+    for s, m in con.execute("SELECT session, models FROM own"):
+        for model, usd in json.loads(m).items():
+            if family(model) and "haiku" not in model and usd > 0.5:
+                got, n = mine.get((s, family(model)), 0), n + 1
+                a, b = a + usd, b + got
+                out.append((got / usd, words[s][:8], family(model), round(usd, 2), round(got, 2)))
+    out.sort()
+    return f"{n} compared: Claude Code says ${a:.2f}, this ledger ${b:.2f}\n" + "\n".join(map(str, out[:6] + out[-6:]))
+
+
+def main():
+    a = [x for x in sys.argv[1:] if not x.startswith("--")]
+    at = next((x[7:] for x in sys.argv if x.startswith("--host=")), "")
+    days = int(a[2]) if len(a) > 2 and a[2].isdigit() else 30
+    if a == ["plan"]:
+        con = ledger()
+        note_plan(con)
+        con.close()
+    elif len(a) >= 2 and a[0] == "ids":
+        print(json.dumps(ids(a[1], days)))
+    elif a and a[0] == "share":
+        # Ghi TỆP.drop cạnh mỗi tệp; máy không trả lời thì tệp của nó rỗng.
+        got = {f: json.loads(t) for f in a[1:] if (t := Path(f).read_text()).startswith("{")}
+        out, weeks = share(list(got.values())), windows(list(got.values()))
+        for f, g in got.items():
+            Path(f + ".drop").write_text(json.dumps({"drop": out[g["host"]], "odd": g["odd"], "who": g["who"], "tier": g["tier"], "weeks": weeks}))
+    elif len(a) >= 2 and a[0] == "report":
+        said = json.loads((not sys.stdin.isatty() and sys.stdin.read().strip()) or "{}")
+        out = report(a[1], days, split6(said.get("drop", "")), said.get("odd", 0), said.get("weeks", []), said.get("tier", ""))
+        print(json.dumps({**out, "who": said.get("who", ""), "limits": said.get("weeks", [])}, ensure_ascii=False, separators=(",", ":")))
+    elif a and a[0] == "merge":
+        # merge "TÊN" TỆP...: tên rỗng là mọi dự án. Máy không vào được cho ra tệp rỗng.
+        got, off = [], []
+        for f in a[2:]:
+            try:
+                got.append(json.loads(Path(f).read_text()))
+            except ValueError:
+                off.append(Path(f).name)
+        o = {**merge(got, next((g["limits"] for g in got), []), a[1], at), "off": off}
+        print(json.dumps(o, ensure_ascii=False, separators=(",", ":")) if "--json" in sys.argv else as_text(o, a[1]) + (f"\n\nCould not read: {', '.join(off)}" if off else ""))
+    elif len(a) == 2 and a[0] == "verify":
+        print(verify(a[1]))
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main()

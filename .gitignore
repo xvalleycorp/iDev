@@ -1,0 +1,18 @@
+.DS_Store
+__pycache__/
+node_modules/
+.wrangler/
+# Gói extension, đóng lại từ vscode/
+*.vsix
+# Quyền riêng của Claude Code trên từng máy
+.claude/settings.local.json
+# Khoá
+.env
+.env.*
+*.pem
+*.key
+# Yours, not for the repository
+/hosts.conf
+/projects.conf
+/checks.conf
+/local/

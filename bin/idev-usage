@@ -1,0 +1,443 @@
+#!/usr/bin/env python3
+"""Máy này đang tốn bộ nhớ, swap, CPU, GPU và đĩa vào đâu, và thứ gì dừng được an toàn.
+
+  idev-usage show    bảng cho người đọc (idev usage)
+  idev-usage json    cùng dữ liệu, dạng JSON
+
+idev-hub nạp tệp này để phục vụ bảng Hosts. Chỉ những thứ có trong `items` mới dừng được. Dịch vụ launchd, app khác và
+tiến trình lạ chỉ được liệt kê: đó có thể là dịch vụ của chủ. free() luôn đo lại rồi mới dừng, và chỉ nhận mã còn khớp: mã gồm
+pid và giờ khởi động, nên pid đã bị tái dùng thì không trúng.
+"""
+from __future__ import annotations
+
+import json
+import os
+import plistlib
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HOME = Path.home()
+MB = 1 << 20
+UNIT = {"B": 1, "K": 1 << 10, "M": MB, "G": 1 << 30, "T": 1 << 40}
+LMS = HOME / ".lmstudio/bin/lms"
+HERE = (HOME / ".idev/here").exists()  # máy đang ngồi: VS Code ở đây là cái chủ đang dùng
+EXT = {"sonarlint-vscode": "SonarLint", "java": "Java", "vscode-pylance": "Pylance", "claude-code": "Claude Code", "vscode-gradle": "Gradle"}
+
+
+class Refused(Exception):
+    pass
+
+
+def out(*a, t: int = 30) -> str:
+    try:
+        return subprocess.run([str(x) for x in a], capture_output=True, text=True, errors="replace", timeout=t, stdin=subprocess.DEVNULL, env={**os.environ, "LC_ALL": "C"}).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+# ------------------------------------------------------------------ đo
+
+def _linux_meminfo() -> dict[str, int]:
+    mi: dict[str, int] = {}
+    try:
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            k, _, v = line.partition(":")
+            m = re.search(r"(\d+)", v)
+            if m:
+                mi[k.strip()] = int(m.group(1)) * 1024
+    except OSError:
+        pass
+    return mi
+
+
+def pulse(before: dict | None = None) -> dict:
+    """Đo nhanh, gọi được vài giây một lần. moving: MB mỗi giây ra vào swap kể từ lần đo `before`."""
+    now = time.time()
+    if sys.platform != "darwin":
+        mi = _linux_meminfo()
+        tot, avail = mi.get("MemTotal", 0), mi.get("MemAvailable", mi.get("MemFree", 0))
+        sw_tot, sw_free = mi.get("SwapTotal", 0), mi.get("SwapFree", 0)
+        free_pct = round(100 * avail / tot) if tot else 0
+        level = 4 if free_pct < 8 else 2 if free_pct < 18 else 1
+        pages = 0
+        try:
+            vm = Path("/proc/vmstat").read_text()
+            pages = sum(int(x) for x in re.findall(r"^pswp(?:in|out)\s+(\d+)", vm, re.M))
+        except OSError:
+            pass
+        got = {"at": now, "pages": pages, "level": level, "free": free_pct, "swap": round(max(0, sw_tot - sw_free) / (1 << 30), 1), "moving": 0.0}
+        if before and now > before["at"]:
+            got["moving"] = round(max(0, pages - before["pages"]) * 4096 / MB / (now - before["at"]), 1)
+        if shutil.which("nvidia-smi"):
+            nv = out("nvidia-smi", "--query-gpu=utilization.gpu,memory.used", "--format=csv,noheader,nounits", t=5)
+            m = re.search(r"(\d+),\s*(\d+)", nv)
+            if m:
+                got.update(gpu=min(100, int(m.group(1))), gpuMem=int(m.group(2)) * MB, gpuCores=0)
+        return got
+    v = out("vm_stat")
+    page = int((re.search(r"page size of (\d+)", v) or [0, 16384])[1])
+    n = sum(int(x) for x in re.findall(r"Swap(?:ins|outs):\s+(\d+)", v))
+    s = out("sysctl", "-n", "kern.memorystatus_vm_pressure_level", "vm.swapusage", "kern.memorystatus_level")
+    used = re.search(r"used = ([\d.]+)M", s)
+    first, last = (s.split() or ["1"])[0], (s.split() or ["0"])[-1]
+    got = {"at": now, "pages": n, "level": int(first) if first.isdigit() else 1, "free": int(last) if last.isdigit() else 0, "swap": round(float(used[1]) / 1024, 1) if used else 0.0, "moving": 0.0}
+    if before and now > before["at"]:
+        got["moving"] = round(max(0, n - before["pages"]) * page / MB / (now - before["at"]), 1)
+    g = out("ioreg", "-r", "-d", "1", "-w", "0", "-c", "IOAccelerator")
+    busy, mem, cores = (re.search(p, g) for p in (r'"Device Utilization %"=(\d+)', r'"In use system memory"=(\d+)', r'"gpu-core-count" = (\d+)'))
+    if busy:
+        got.update(gpu=min(100, int(busy[1])), gpuMem=int(mem[1]) if mem else 0, gpuCores=int(cores[1]) if cores else 0)
+    return got
+
+
+def gpu_time() -> dict[int, int]:
+    """pid -> tổng thời gian GPU đã dùng, nano giây. Hiệu của hai lần đọc cho biết ai đang dùng GPU."""
+    if sys.platform != "darwin":
+        return {}
+    got: dict[int, int] = {}
+    for b in out("ioreg", "-r", "-c", "IOAccelerator", "-w", "0", "-l").split("+-o "):
+        who = re.search(r'"IOUserClientCreator" = "pid (\d+),', b)
+        if who:
+            got[int(who[1])] = got.get(int(who[1]), 0) + sum(int(x) for x in re.findall(r'"accumulatedGPUTime"=(\d+)', b))
+    return got
+
+
+def volumes(disks: dict, real: set[str], mounts: str, df: str) -> list[dict]:
+    """Ổ cắm ngoài và thư mục mạng. `real` là các ổ vật lý: `diskutil list external` kể cả ảnh đĩa của simulator và .dmg."""
+    room = {}
+    for l in df.splitlines()[1:]:
+        m = re.match(r"(.+?)\s+(\d+)\s+(\d+)\s+(\d+)\s+\d+%\s.*?(/.*)$", l)
+        if m:
+            room[m[5]] = (int(m[2]) * 1024, int(m[4]) * 1024)
+    how, got = {}, []
+    for l in mounts.splitlines():
+        m = re.match(r"(.+?) on (/.*) \((\w+)(.*)\)$", l)
+        if m:
+            how[m[2]] = "read-only" in m[4]
+            if m[3] in ("smbfs", "nfs", "afpfs", "webdav"):
+                got.append({"name": m[1].rsplit("/", 1)[-1] or m[1], "path": m[2], "kind": "network", "from": re.sub(r"^//(?:[^@/]*@)?", "", m[1]), "readonly": how[m[2]]})
+    all_of = disks.get("AllDisksAndPartitions") or []
+    for d in all_of:
+        if d.get("DeviceIdentifier") not in real:
+            continue  # ảnh đĩa, hoặc container APFS (tính cùng ổ thật chứa nó)
+        mine = {p.get("DeviceIdentifier") for p in d.get("Partitions") or []} | {d.get("DeviceIdentifier")}
+        inside = [d, *(d.get("Partitions") or [])] + [v for c in all_of if any(s.get("DeviceIdentifier") in mine for s in c.get("APFSPhysicalStores") or []) for v in c.get("APFSVolumes") or []]
+        up = [v for v in inside if v.get("MountPoint")]
+        for v in up:
+            got.append({"name": v.get("VolumeName") or Path(v["MountPoint"]).name, "path": v["MountPoint"], "kind": "drive", "from": "", "readonly": how.get(v["MountPoint"], False)})
+        if not up:
+            name = next((v["VolumeName"] for v in inside if v.get("VolumeName") and v["VolumeName"] != "EFI"), d.get("DeviceIdentifier", "drive"))
+            got.append({"name": name, "path": "", "kind": "drive", "from": "", "readonly": False, "total": d.get("Size", 0), "free": 0})
+    for v in got:
+        if v["path"]:
+            v["total"], v["free"] = room.get(v["path"], (0, 0))
+    return got
+
+
+def outside() -> list[dict]:
+    if sys.platform != "darwin":
+        return []
+    def listed(*a) -> dict:
+        try:
+            return plistlib.loads(out("diskutil", "list", "-plist", "external", *a).encode())
+        except (plistlib.InvalidFileException, ValueError):
+            return {}
+    # df -n dùng số có sẵn: thư mục mạng đang mất kết nối cũng không làm treo.
+    return volumes(listed(), set(listed("physical").get("WholeDisks") or []), out("mount"), out("df", "-kn"))
+
+
+def size(s: str) -> int:
+    m = re.match(r"([\d.]+)([BKMGT])", s)
+    return int(float(m[1]) * UNIT[m[2]]) if m else 0
+
+
+def processes() -> dict[int, dict]:
+    got = {}
+    for l in out("ps", "-axwwo", "pid=,ppid=,uid=,lstart=,command=").splitlines():
+        a = l.split(None, 8)
+        if len(a) == 9:
+            got[int(a[0])] = {"pid": int(a[0]), "up": int(a[1]), "uid": int(a[2]), "since": " ".join(a[3:8]), "cmd": a[8], "mem": 0, "swapped": 0, "cpu": 0.0}
+    # Mẫu đầu của top chưa có CPU. mem là phần tiến trình thật sự chiếm, kể cả phần đã nén hay ra swap; rss của ps thì không.
+    for l in out("top", "-l", "2", "-s", "2", "-stats", "pid,mem,cmprs,cpu").split("\nPID")[-1].splitlines()[1:]:
+        a = l.split()
+        if len(a) == 4 and a[0].isdigit() and int(a[0]) in got:
+            got[int(a[0])].update(mem=size(a[1]), swapped=size(a[2]), cpu=float(a[3]))
+    return got
+
+
+def place(p: dict, all_of: dict[int, dict], jobs: dict[int, str]) -> tuple[str, str, str]:
+    """(loại, tên nhóm, tên phần) của một tiến trình, theo tổ tiên gần nhất nhận ra được."""
+    q, under = p, None
+    while q:
+        c, job = q["cmd"], jobs.get(q["pid"], "")
+        if "/bin/idev-hub serve" in c:
+            u = under["cmd"] if under else ""
+            return ("idev", "iDev sessions", "Claude Code" if "claude-agent-acp" in u else "Antigravity" if "agy acp" in u else "iDev")
+        if "/bin/idev-agent " in c:
+            return ("idev", "iDev tasks", "")
+        if re.match(r"\S*tmux .*-L idev ", c):
+            return ("idev", "iDev terminals", "")
+        if re.search(r"GradleDaemon|KotlinCompileDaemon", c) and q["up"] == 1:
+            return ("daemon", "Gradle and Kotlin build servers", "")
+        if q["up"] == 1 and re.match(r"\S*/agy --hub ", c) and not job:
+            return ("left", "Antigravity left over from closed windows", "")
+        if c.startswith(str(HOME / ".vscode-server")):
+            return ("remote", "VS Code windows open from another computer", part(p["cmd"]))
+        if job and not job.startswith(("com.apple.", "application.", "com.openssh.")):
+            return ("service", job, "")
+        app = re.match(r"/Applications/(?:[^/]+/)?([^/]+)\.app/", c)
+        if app and q["up"] == 1:
+            if app[1] == "Visual Studio Code":
+                return ("vscode", "VS Code" if HERE else "VS Code on this host", part(p["cmd"]))
+            return ("app", "LM Studio" if app[1] in ("Bionic", "LM Studio") else app[1], "")
+        if q["up"] <= 1:
+            exe = c.split(" -")[0]
+            if "/.lmstudio/" in c:
+                return ("app", "LM Studio", "")
+            if q["uid"] != os.getuid() or job.startswith("com.apple.") or exe.startswith(("/System/", "/usr/", "/Library/Apple/", "/sbin/")):
+                return ("system", "macOS", "")
+            return ("other", exe.split()[0].rsplit("/", 1)[-1] or "?", "")
+        under, q = q, all_of.get(q["up"])
+    return ("system", "macOS", "")
+
+
+def part(c: str) -> str:
+    m = re.search(r"/extensions/[\w-]+\.([\w-]+?)-\d", c)
+    if m:
+        return EXT.get(m[1], m[1])
+    return "Antigravity" if re.match(r"\S*/agy ", c) else "TypeScript" if "tsserver" in c else "VS Code"
+
+
+def models() -> list[dict]:
+    if not LMS.exists():
+        return []
+    try:
+        rows = json.loads(out(LMS, "ps", "--json", t=15) or "[]")
+        # deviceIdentifier khác rỗng là model nằm ở máy khác trong LM Link. Trùng tên với nó thì `lms unload` dừng lại hỏi,
+        # còn REST có thể gỡ nhầm máy, nên không gỡ từ đây.
+        far = {m.get("identifier") for m in rows if m.get("deviceIdentifier")}
+        return [{**m, "clash": m.get("identifier") in far} for m in rows if not m.get("deviceIdentifier")]
+    except ValueError:
+        return []
+
+
+def talking(pid: int) -> bool:
+    return "ESTABLISHED" in out("lsof", "-nP", "-a", "-p", pid, "-iTCP")
+
+
+def ago(s: float) -> str:
+    m = max(0, s) / 60
+    return f"{m:.0f} min" if m < 90 else f"{m / 60:.0f} hours" if m < 48 * 60 else f"{m / 1440:.0f} days"
+
+
+def look() -> dict:
+    a, g0 = pulse(), gpu_time()
+    all_of = processes()
+    p, g1 = pulse(a), gpu_time()
+    for pid, x in all_of.items():
+        x["gpu"] = max(0, g1.get(pid, 0) - g0.get(pid, 0)) / 1e7 / (p["at"] - a["at"])  # phần trăm
+    jobs = {}
+    if sys.platform == "darwin":
+        for l in out("launchctl", "list").splitlines():
+            x = l.split("\t")
+            if len(x) == 3 and x[0].isdigit():
+                jobs[int(x[0])] = x[2]
+    groups, items = {}, []
+    for x in all_of.values():
+        kind, name, piece = place(x, all_of, jobs)
+        g = groups.setdefault((kind, name), {"kind": kind, "name": name, "mem": 0, "swapped": 0, "cpu": 0.0, "gpu": 0.0, "n": 0, "parts": {}, "pids": []})
+        for k in ("mem", "swapped", "cpu", "gpu"):
+            g[k] += x[k]
+        g["n"] += 1
+        g["pids"].append(x["pid"])
+        if piece:
+            g["parts"][piece] = g["parts"].get(piece, 0) + x["mem"]
+
+    def item(x: dict, kind: str, title: str, about: str, safe: bool, mem: int, **more):
+        items.append({"id": f"{kind}:{x['pid']}:{x['since']}", "kind": kind, "title": title, "about": about, "safe": safe, "mem": mem, **more})
+
+    for (kind, _), g in groups.items():
+        tops = [all_of[i] for i in g["pids"] if all_of[i]["up"] == 1]
+        if kind == "vscode" and not HERE:
+            main = next((x for x in tops if "/Contents/MacOS/" in x["cmd"]), None)
+            if main:
+                item(main, "vscode", "Quit VS Code on the host's own screen", ("It is working right now. " if g["cpu"] > 60 else "") + "Agents in its windows stop. Chats and unsaved files are kept.", False, g["mem"])
+        elif kind == "left":
+            for x in tops:
+                if x["cpu"] < 5 and not talking(x["pid"]):
+                    item(x, "left", "Antigravity helper with no window", "Its VS Code window is closed and nothing is connected to it.", True, x["mem"])
+        elif kind == "daemon":
+            for x in tops:
+                if x["cpu"] < 5:
+                    item(x, "daemon", "Idle Gradle or Kotlin build server", "Starts again by itself at the next build.", True, x["mem"])
+    for m in models():
+        if m["clash"]:
+            g = groups.get(("app", "LM Studio"))
+            if g:
+                g["note"] = f"Model {m['identifier']} ({gb(m.get('sizeBytes') or 0)}) cannot be unloaded from iDev or by `lms unload`: another Mac in LM Link has one with the same name. Eject it in LM Studio, or give the two different names."
+        elif m.get("status") == "idle" and not m.get("queued") and re.fullmatch(r"[\w./@:-]+", m.get("identifier") or "") and not m["identifier"].startswith("-"):
+            last = time.time() - (m.get("lastUsedTime") or 0) / 1000
+            items.append({"id": f"model:{m['identifier']}", "kind": "model", "title": f"Unload model {m['identifier']}", "safe": False, "mem": m.get("sizeBytes") or 0,
+                          "about": f"{m.get('displayName') or 'LLM'}, last used {ago(last)} ago. Apps that need it wait while it loads again."})
+    rows = sorted(groups.values(), key=lambda g: -g["mem"])
+    for g in rows:
+        g["parts"] = [{"name": k, "mem": v} for k, v in sorted(g["parts"].items(), key=lambda x: -x[1])]
+        g["cpu"], g["gpu"] = round(g["cpu"]), round(g["gpu"])
+        del g["pids"]
+    d = shutil.disk_usage("/System/Volumes/Data" if Path("/System/Volumes/Data").exists() else str(HOME))
+    total_mem = int(out("sysctl", "-n", "hw.memsize") or 0) if sys.platform == "darwin" else _linux_meminfo().get("MemTotal", 0)
+    return {**p, "total": total_mem, "cores": os.cpu_count(), "load": round(os.getloadavg()[0], 1), "diskFree": d.free, "diskTotal": d.total, "volumes": outside(),
+            "groups": [g for g in rows if g["mem"] > 50 * MB or g["cpu"] > 10 or g["gpu"] > 0], "items": sorted(items, key=lambda i: (not i["safe"], -i["mem"]))}
+
+
+# ------------------------------------------------------------------ giải phóng
+
+def gone(pid: int, s: float) -> bool:
+    end = time.time() + s
+    while time.time() < end:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        except PermissionError:
+            return False
+        time.sleep(0.2)
+    return False
+
+
+def quit_app(pid: int):  # thoát như bấm Cmd-Q, để app kịp lưu
+    js = f"ObjC.import('AppKit'); const a = $.NSRunningApplication.runningApplicationWithProcessIdentifier({pid}); a.isNil() ? 'no' : String(a.terminate)"
+    out("osascript", "-l", "JavaScript", "-e", js)
+    if not gone(pid, 25):
+        raise Refused("it did not quit; it may be asking something on the host's screen")
+
+
+def end_tree(pid: int):
+    """Dừng một tiến trình và con cháu của nó, bằng SIGTERM. Không dùng SIGKILL."""
+    kids = {}
+    for l in out("ps", "-axo", "pid=,ppid=").splitlines():
+        a, b = map(int, l.split())
+        kids.setdefault(b, []).append(a)
+    todo, tree = [pid], []
+    while todo:
+        x = todo.pop()
+        tree.append(x)
+        todo += kids.get(x, [])
+    for x in tree:
+        try:
+            os.kill(x, signal.SIGTERM)
+        except (ProcessLookupError, PermissionError):
+            pass
+    if not gone(pid, 10):
+        raise Refused("it did not stop")
+
+
+def free(ids: list[str]) -> list[dict]:
+    now, done = {i["id"]: i for i in look()["items"]}, []
+    for k in ids:
+        i = now.get(k)
+        r = {"id": k, "title": i["title"] if i else k.split(":")[0], "ok": False, "why": ""}
+        done.append(r)
+        try:
+            if not i:
+                raise Refused("it changed since you looked, nothing was stopped")
+            if i["kind"] == "model":
+                if subprocess.run([str(LMS), "unload", k.split(":", 1)[1]], capture_output=True, stdin=subprocess.DEVNULL, timeout=60).returncode:
+                    raise Refused("LM Studio did not unload it")
+            elif i["kind"] == "vscode":
+                quit_app(int(k.split(":")[1]))
+            else:
+                end_tree(int(k.split(":")[1]))
+            r["ok"] = True
+        except (Refused, OSError, subprocess.TimeoutExpired) as e:
+            r["why"] = "LM Studio did not answer within 60 s" if isinstance(e, subprocess.TimeoutExpired) else str(e)
+    return done
+
+
+# ------------------------------------------------------------------ đĩa. Chỉ những bộ đệm tự dựng lại được.
+
+CACHES = {  # tên: (đường dẫn, điều cần biết, lệnh đang dùng nó)
+    "Xcode DerivedData": ("Library/Developer/Xcode/DerivedData", "Next Xcode build is a full build.", r"/xcodebuild |XCBBuildService|SWBBuildService|/Xcode\.app/Contents/MacOS/Xcode"),
+    "npm cache": (".npm/_cacache", "Packages download again when needed.", r"\bnpm (ci|i|install|exec)\b|\bnpx\b"),
+    "pnpm cache": ("Library/Caches/pnpm", "Packages download again when needed.", r"\bpnpm\b"),
+    "Homebrew downloads": ("Library/Caches/Homebrew/downloads", "Only installers of things already installed.", r"/brew(\.sh|\.rb)?\b"),
+    "Gradle cache": (".gradle/caches", "Next Android or Java build downloads its libraries again.", r"[Gg]radle"),
+    "uv cache": (".cache/uv", "Python packages download again when needed.", r"(^|/)uv(x)? "),
+    "pip cache": ("Library/Caches/pip", "Python packages download again when needed.", r"\bpip3?\b"),
+}
+MODELS = {"Hugging Face models": ".cache/huggingface", "LM Studio models": ".lmstudio", "iOS Simulators": "Library/Developer/CoreSimulator", "VS Code Remote": ".vscode-server"}
+
+
+def du(rel: str) -> int:
+    p = HOME / rel
+    return int((out("du", "-sk", p, t=180).split() or ["0"])[0]) * 1024 if p.is_dir() and not p.is_symlink() else 0
+
+
+def disk() -> dict:
+    d = shutil.disk_usage("/System/Volumes/Data")
+    return {"free": d.free, "total": d.total, "items": sorted(({"id": k, "title": k, "about": v[1], "size": n} for k, v in CACHES.items() if (n := du(v[0])) > 20 * MB), key=lambda x: -x["size"]),
+            "keep": sorted(({"title": k, "size": n} for k, v in MODELS.items() if (n := du(v)) > 1 << 30), key=lambda x: -x["size"])}
+
+
+def clean(ids: list[str]) -> list[dict]:
+    done, cmds = [], out("ps", "-axwwo", "command=").splitlines()
+    for k in ids:
+        r = {"id": k, "title": k, "ok": False, "why": ""}
+        done.append(r)
+        if k not in CACHES:
+            r["why"] = "unknown cache"
+            continue
+        rel, _, using = CACHES[k]
+        p = HOME / rel
+        if any(re.search(using, c) for c in cmds):
+            r["why"] = "something is using it right now"
+        elif not p.is_dir() or p.is_symlink() or p.resolve() != HOME.resolve() / rel:
+            r["why"] = "not a plain folder, left alone"
+        else:
+            for x in list(p.iterdir()):
+                shutil.rmtree(x, ignore_errors=True) if x.is_dir() and not x.is_symlink() else x.unlink(missing_ok=True)
+            left = len(list(p.iterdir()))
+            r["ok"], r["why"] = not left, f"{left} items could not be deleted" if left else ""
+    return done
+
+
+def gb(n: int) -> str:
+    return f"{n / (1 << 30):.1f} GB" if n >= 1 << 30 else f"{n / MB:.0f} MB"
+
+
+def show():
+    d = look()
+    print(f"Memory  {d['free']}% free of {gb(d['total'])}, pressure {({1: 'normal', 2: 'tight', 4: 'critical'}).get(d['level'], d['level'])}")
+    print(f"Swap    {d['swap']} GB used, {'moving ' + str(d['moving']) + ' MB/s' if d['moving'] >= 1 else 'not moving'}")
+    print(f"CPU     load {d['load']} on {d['cores']} cores")
+    if "gpu" in d:
+        print(f"GPU     {d['gpu']}% busy, {gb(d['gpuMem'])} in use, {d['gpuCores']} cores")
+    print(f"Disk    {gb(d['diskFree'])} free of {gb(d['diskTotal'])}")
+    for v in d["volumes"]:
+        print(f"{'Network' if v['kind'] == 'network' else 'Drive':<7} {v['name']}: " + (f"{gb(v['free'])} free of {gb(v['total'])}, {v['path']}" if v["path"] else f"{gb(v['total'])}, not mounted"))
+    print(f"\n{'MEMORY':>8} {'IN SWAP*':>9} {'CPU':>5} {'GPU':>5}  WHAT")
+    for g in d["groups"][:15]:
+        print(f"{gb(g['mem']):>8} {gb(g['swapped']):>9} {g['cpu']:>4}% {g['gpu']:>4}%  {g['name']}")
+    print("* compressed in memory or written to swap")
+    for g in d["groups"]:
+        if g.get("note"):
+            print("\n" + g["note"])
+    if d["items"]:
+        print("\nCan be freed from the Hosts panel in iDev (Free Up Memory):")
+        for i in d["items"]:
+            print(f"{gb(i['mem']):>8}  {i['title']}")
+
+
+if __name__ == "__main__":
+    what = sys.argv[1] if len(sys.argv) > 1 else "show"
+    if what == "json":
+        print(json.dumps(look(), ensure_ascii=False))
+    elif what == "show":
+        show()
+    else:
+        sys.exit(__doc__)

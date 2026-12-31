@@ -1,0 +1,8 @@
+{
+  "name": "idev-acp",
+  "private": true,
+  "description": "Lets Claude Code speak the Agent Client Protocol. Installed in ~/.idev/acp on each host by `idev deploy`.",
+  "dependencies": {
+    "@agentclientprotocol/claude-agent-acp": "0.120.1"
+  }
+}

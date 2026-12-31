@@ -1,0 +1,19 @@
+/* Hai tab Spec và Delivery của trang Plan. Nạp sau plan.css, dùng lại lớp của nó. */
+:root { --s-done: #257de0; --s-checked: #00b894; --s-total: var(--soft); }
+body.vscode-dark, body.vscode-high-contrast:not(.vscode-high-contrast-light) { --s-done: #338ced; --s-checked: #00a888; }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 4px; } .tabs button { background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 6px 12px; color: var(--soft); } .tabs button:hover { color: inherit; } .tabs [aria-selected=true] { color: var(--vscode-editor-foreground); border-bottom-color: var(--vscode-focusBorder); font-weight: 600; }
+.part { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 2px 10px; padding: 7px 6px; border-radius: 4px; } .part:hover { background: var(--vscode-list-hoverBackground); } .part > .body { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; } .part .name { font-weight: 600; }
+.dot.covered { background: var(--ok); } .dot.wide { background: none; border: 1.5px solid var(--ok); } .dot.gap { background: none; border: 1.5px dashed var(--you); } .dot.out { background: var(--line); } .dot.moved { background: var(--you); }
+.idea { border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; display: grid; gap: 6px; margin: 8px 0; overflow-wrap: anywhere; } .idea blockquote { margin: 0; padding-left: 10px; border-left: 2px solid var(--line); color: var(--soft); } .idea ul { margin: 0; padding-left: 18px; } .idea .warn { color: var(--vscode-editorWarning-foreground, var(--you)); }
+.chart { position: relative; } .chart svg { display: block; width: 100%; height: auto; overflow: visible; } .chart path { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; } .chart .grid { stroke: var(--line); stroke-width: 1; } .chart .hair { stroke: var(--soft); stroke-width: 1; } .chart text { fill: var(--soft); font: 11px var(--vscode-font-family); font-variant-numeric: tabular-nums; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0 0 8px; } .legend span { display: inline-flex; gap: 7px; align-items: center; } .legend i { width: 16px; height: 2px; border-radius: 1px; }
+.tip { position: absolute; top: 0; pointer-events: none; padding: 6px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--vscode-editorHoverWidget-background, var(--vscode-editorWidget-background)); white-space: nowrap; z-index: 2; } .tip b { font-variant-numeric: tabular-nums; }
+.days { border-collapse: collapse; font-variant-numeric: tabular-nums; } .days th, .days td { text-align: right; padding: 2px 14px 2px 0; } .days th:first-child, .days td:first-child { text-align: left; }
+.waits { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.vis-box { display: grid; gap: 8px; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); gap: 10px; }
+.kpi { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--vscode-editorWidget-background, rgba(128,128,128,.06)); }
+.kpi b { display: block; font-size: 1.5em; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.kpi span { color: var(--soft); font-size: .86em; }
+.kpi.ok b { color: var(--ok); }
+.kpi.warn b { color: var(--you); }

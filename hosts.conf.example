@@ -1,0 +1,11 @@
+# Copy this file to hosts.conf and put your own computers in it. hosts.conf stays out of Git.
+#
+# name          address          user    projects-folder       host-key-alias
+#
+# - The first line is the default host for new projects.
+# - address: an IP or a name that SSH can reach. A Tailscale address works from anywhere.
+# - host-key-alias: the name under which SSH remembers the host's key; the address is fine.
+# - List the computer you sit at, too: its address is the word `local`, and the last
+#   column is its own name (macOS: scutil --get LocalHostName, Linux and WSL2: hostname -s).
+build-server    192.0.2.10       dev     /home/dev/projects    192.0.2.10
+laptop          local            me      /Users/me/projects    My-Laptop

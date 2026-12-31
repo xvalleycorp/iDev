@@ -1,0 +1,1154 @@
+{
+  "name": "idev",
+  "displayName": "iDev",
+  "description": "One place in VS Code for every project, machine (macOS, Windows/WSL2, Linux), and AI agent: Claude Code, Antigravity, and Codex.",
+  "version": "0.10.6",
+  "publisher": "SteveVU",
+  "author": {
+    "name": "Steve VU",
+    "url": "https://dxa.io.vn"
+  },
+  "homepage": "https://idev.dxa.io.vn",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/xvalleycorp/idev.git",
+    "directory": "vscode"
+  },
+  "bugs": {
+    "url": "https://github.com/xvalleycorp/idev/issues"
+  },
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#0E1120",
+    "theme": "dark"
+  },
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.100.0"
+  },
+  "categories": [
+    "AI",
+    "Other"
+  ],
+  "keywords": [
+    "ai",
+    "claude",
+    "antigravity",
+    "gemini",
+    "codex",
+    "remote",
+    "ssh",
+    "multi-agent",
+    "acp"
+  ],
+  "extensionKind": [
+    "ui"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    },
+    "virtualWorkspaces": true
+  },
+  "contributes": {
+    "configuration": {
+      "title": "iDev",
+      "properties": {
+        "idev.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Path to the idev command. Leave empty to auto-detect (macOS Homebrew/local, Linux ~/.idev/bin/idev, or WSL2 on Windows)."
+        },
+        "idev.wslDistro": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Windows only: WSL2 distribution name where idev is installed (e.g. Ubuntu). Leave empty to use the default WSL distribution."
+        },
+        "idev.refreshSeconds": {
+          "type": "number",
+          "default": 30,
+          "minimum": 10,
+          "scope": "machine",
+          "description": "Seconds between updates while the iDev panel is open or a task is running."
+        },
+        "idev.forwardPorts": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "description": "Forward web servers started by agents or iDev terminals on a remote host to the same localhost port on this computer."
+        }
+      }
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "idev",
+          "title": "iDev",
+          "icon": "media/idev.svg"
+        }
+      ]
+    },
+    "views": {
+      "idev": [
+        {
+          "id": "idev.sessions",
+          "name": "Projects",
+          "size": 4
+        },
+        {
+          "id": "idev.files",
+          "name": "Files",
+          "size": 3
+        },
+        {
+          "id": "idev.hosts",
+          "name": "Hosts",
+          "size": 1,
+          "visibility": "collapsed"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "idev.sessions",
+        "contents": "Connecting to your hosts…\n[Check Hosts](command:idev.doctor)"
+      },
+      {
+        "view": "idev.files",
+        "contents": "Click a project above to see its files here.\n[Choose Project](command:idev.filesOf)"
+      }
+    ],
+    "commands": [
+      {
+        "command": "idev.newSession",
+        "title": "New Session",
+        "icon": "$(add)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.newClaude",
+        "title": "New Claude Code Session",
+        "icon": "$(comment)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.newAgy",
+        "title": "New Antigravity Session",
+        "icon": "$(comment)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.openSession",
+        "title": "Go to Session",
+        "icon": "$(list-tree)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.earlier",
+        "title": "Earlier Sessions",
+        "icon": "$(history)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.renameSession",
+        "title": "Rename Session",
+        "icon": "$(edit)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.star",
+        "title": "Add to Favorites",
+        "icon": "$(star-empty)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.unstar",
+        "title": "Remove from Favorites",
+        "icon": "$(star-full)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.stopSession",
+        "title": "Stop",
+        "icon": "$(debug-stop)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.removeSession",
+        "title": "Remove from List",
+        "icon": "$(close)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.browse",
+        "title": "Open in Browser",
+        "icon": "$(globe)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.refresh",
+        "title": "Refresh",
+        "icon": "$(refresh)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.openAll",
+        "title": "Open All Projects in One Window",
+        "icon": "$(multiple-windows)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.switch",
+        "title": "Switch Project in This Window",
+        "icon": "$(arrow-swap)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.open",
+        "title": "Open Project in New Window",
+        "icon": "$(folder-opened)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.shell",
+        "title": "Open Terminal",
+        "icon": "$(terminal)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.run",
+        "title": "Run Command on Host",
+        "icon": "$(play)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.port",
+        "title": "Forward Port to localhost",
+        "icon": "$(plug)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.plan",
+        "title": "Open Plan",
+        "icon": "$(checklist)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.task",
+        "title": "New Task (Agent Works in Background)",
+        "icon": "$(add)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.ask",
+        "title": "Ask Agent (Read-only)",
+        "icon": "$(comment-discussion)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.show",
+        "title": "Show Result",
+        "icon": "$(output)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.diff",
+        "title": "Show Diff",
+        "icon": "$(diff)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.review",
+        "title": "Review with Other Agent",
+        "icon": "$(eye)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.reply",
+        "title": "Reply to Agent",
+        "icon": "$(reply)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.stop",
+        "title": "Stop Task",
+        "icon": "$(debug-stop)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.check",
+        "title": "Check Again on Newest Code",
+        "icon": "$(beaker)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.merge",
+        "title": "Merge Branch",
+        "icon": "$(git-merge)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.drop",
+        "title": "Clean Up Task",
+        "icon": "$(trash)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.doctor",
+        "title": "Check Hosts",
+        "icon": "$(pulse)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.addProject",
+        "title": "Add Project",
+        "icon": "$(new-folder)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.attach",
+        "title": "Add to iDev",
+        "icon": "$(link)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.detach",
+        "title": "Take Out of iDev (Keep Files)",
+        "icon": "$(debug-disconnect)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.renameProject",
+        "title": "Rename Project",
+        "icon": "$(edit)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.removeProject",
+        "title": "Remove Project (Move to Trash)",
+        "icon": "$(trash)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.signIn",
+        "title": "Sign In to Claude Code or Antigravity",
+        "icon": "$(account)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.switchAccount",
+        "title": "Switch Account (Claude Code or Antigravity)",
+        "icon": "$(arrow-swap)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.dashboard",
+        "title": "Overview Dashboard",
+        "icon": "$(dashboard)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.refreshQuotas",
+        "title": "Refresh AI Quotas",
+        "icon": "$(refresh)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.signOut",
+        "title": "Sign Out of Claude Code or Antigravity",
+        "icon": "$(sign-out)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.freeMemory",
+        "title": "Free Up Memory",
+        "icon": "$(rocket)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.freeDisk",
+        "title": "Free Up Disk",
+        "icon": "$(trash)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.newGroup",
+        "title": "New Group",
+        "icon": "$(new-folder)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.moveToGroup",
+        "title": "Move to Group…",
+        "icon": "$(folder-library)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.renameGroup",
+        "title": "Rename Group",
+        "icon": "$(edit)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.removeGroup",
+        "title": "Remove Group (Keep Projects)",
+        "icon": "$(close)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.rename",
+        "title": "Rename",
+        "icon": "$(edit)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.attachMany",
+        "title": "Add These Repos to iDev…",
+        "icon": "$(add)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.filesOf",
+        "title": "Show Files of Project…",
+        "icon": "$(folder-opened)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.goToFile",
+        "title": "Go to File…",
+        "icon": "$(search)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.filesRefresh",
+        "title": "Refresh Files",
+        "icon": "$(refresh)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.fileChanges",
+        "title": "Show Changes",
+        "icon": "$(diff)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.filePath",
+        "title": "Copy Path",
+        "icon": "$(copy)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.fileRelative",
+        "title": "Copy Relative Path",
+        "icon": "$(copy)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.fileFinder",
+        "title": "Reveal in Finder",
+        "icon": "$(folder)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.filesHere",
+        "title": "Show Files",
+        "icon": "$(files)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.cost",
+        "title": "Cost",
+        "icon": "$(graph)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.audit",
+        "title": "Security and Operations",
+        "icon": "$(shield)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.search",
+        "title": "Search",
+        "icon": "$(search)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.clearSearch",
+        "title": "Show Everything Again",
+        "icon": "$(search-stop)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.colorRed",
+        "title": "🔴 Red",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.colorOrange",
+        "title": "🟠 Orange",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.colorYellow",
+        "title": "🟡 Yellow",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.colorGreen",
+        "title": "🟢 Green",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.colorBlue",
+        "title": "🔵 Blue",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.colorPurple",
+        "title": "🟣 Purple",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.colorGray",
+        "title": "⚪ Gray",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.colorNone",
+        "title": "No Color",
+        "category": "iDev"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "idev.dashboard",
+          "when": "view == idev.hosts || view == idev.sessions",
+          "group": "navigation@0"
+        },
+        {
+          "command": "idev.newSession",
+          "when": "view == idev.sessions",
+          "group": "navigation@1"
+        },
+        {
+          "command": "idev.addProject",
+          "when": "view == idev.sessions",
+          "group": "navigation@2"
+        },
+        {
+          "command": "idev.openAll",
+          "when": "view == idev.sessions",
+          "group": "navigation@3"
+        },
+        {
+          "command": "idev.refresh",
+          "when": "view == idev.sessions",
+          "group": "navigation@4"
+        },
+        {
+          "command": "idev.task",
+          "when": "view == idev.sessions",
+          "group": "1@1"
+        },
+        {
+          "command": "idev.ask",
+          "when": "view == idev.sessions",
+          "group": "1@2"
+        },
+        {
+          "command": "idev.switch",
+          "when": "view == idev.sessions",
+          "group": "2@1"
+        },
+        {
+          "command": "idev.doctor",
+          "when": "view == idev.hosts",
+          "group": "navigation@1"
+        },
+        {
+          "command": "idev.refresh",
+          "when": "view == idev.hosts",
+          "group": "navigation@2"
+        },
+        {
+          "command": "idev.plan",
+          "when": "view == idev.sessions",
+          "group": "1@0"
+        },
+        {
+          "command": "idev.newGroup",
+          "when": "view == idev.sessions",
+          "group": "2@0"
+        },
+        {
+          "command": "idev.goToFile",
+          "when": "view == idev.files",
+          "group": "navigation@1"
+        },
+        {
+          "command": "idev.filesOf",
+          "when": "view == idev.files",
+          "group": "navigation@2"
+        },
+        {
+          "command": "idev.filesRefresh",
+          "when": "view == idev.files",
+          "group": "navigation@3"
+        },
+        {
+          "command": "idev.cost",
+          "when": "view == idev.sessions",
+          "group": "navigation@3.5"
+        },
+        {
+          "command": "idev.audit",
+          "when": "view == idev.sessions",
+          "group": "navigation@3.6"
+        },
+        {
+          "command": "idev.search",
+          "when": "view == idev.sessions",
+          "group": "navigation@0"
+        },
+        {
+          "command": "idev.clearSearch",
+          "when": "view == idev.sessions && idev.filtered",
+          "group": "navigation@0.5"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "idev.newSession",
+          "when": "viewItem =~ /^project/",
+          "group": "inline@2"
+        },
+        {
+          "command": "idev.newClaude",
+          "when": "viewItem =~ /^project/",
+          "group": "0@1"
+        },
+        {
+          "command": "idev.newAgy",
+          "when": "viewItem =~ /^project/",
+          "group": "0@2"
+        },
+        {
+          "command": "idev.earlier",
+          "when": "viewItem =~ /^project/",
+          "group": "0@3"
+        },
+        {
+          "command": "idev.task",
+          "when": "viewItem =~ /^project/",
+          "group": "1@0"
+        },
+        {
+          "command": "idev.ask",
+          "when": "viewItem =~ /^project/",
+          "group": "1@1"
+        },
+        {
+          "command": "idev.stopSession",
+          "when": "viewItem =~ /^(chat|fav) busy/",
+          "group": "inline@1"
+        },
+        {
+          "command": "idev.removeSession",
+          "when": "viewItem =~ /^chat idle/",
+          "group": "inline@1"
+        },
+        {
+          "command": "idev.unstar",
+          "when": "viewItem =~ /^fav/",
+          "group": "inline@2"
+        },
+        {
+          "command": "idev.star",
+          "when": "viewItem =~ /^chat (idle|busy)$/",
+          "group": "0@1"
+        },
+        {
+          "command": "idev.unstar",
+          "when": "viewItem =~ /^chat .*starred/",
+          "group": "0@1"
+        },
+        {
+          "command": "idev.renameSession",
+          "when": "viewItem =~ /^(chat|fav)/",
+          "group": "1@1"
+        },
+        {
+          "command": "idev.shell",
+          "when": "viewItem =~ /^project/",
+          "group": "inline@1"
+        },
+        {
+          "command": "idev.run",
+          "when": "viewItem =~ /^project/",
+          "group": "1@2"
+        },
+        {
+          "command": "idev.port",
+          "when": "viewItem =~ /^project/",
+          "group": "1@3"
+        },
+        {
+          "command": "idev.open",
+          "when": "viewItem =~ /^project/",
+          "group": "2@1"
+        },
+        {
+          "command": "idev.stop",
+          "when": "viewItem =~ /^task.*running/",
+          "group": "inline@1"
+        },
+        {
+          "command": "idev.diff",
+          "when": "viewItem =~ /^task.*ended.*write/",
+          "group": "inline@1"
+        },
+        {
+          "command": "idev.review",
+          "when": "viewItem =~ /^task.*ended.*write/",
+          "group": "inline@2"
+        },
+        {
+          "command": "idev.reply",
+          "when": "viewItem =~ /^task.*ended/",
+          "group": "1@1"
+        },
+        {
+          "command": "idev.check",
+          "when": "viewItem =~ /^task.*ended.*write/",
+          "group": "2@0"
+        },
+        {
+          "command": "idev.merge",
+          "when": "viewItem =~ /^task.*ended.*write/",
+          "group": "2@1"
+        },
+        {
+          "command": "idev.drop",
+          "when": "viewItem =~ /^task.*ended/",
+          "group": "2@2"
+        },
+        {
+          "command": "idev.addProject",
+          "when": "viewItem == host",
+          "group": "inline@1"
+        },
+        {
+          "command": "idev.attach",
+          "when": "viewItem == 'project loose'",
+          "group": "inline@3"
+        },
+        {
+          "command": "idev.attach",
+          "when": "viewItem == 'project loose'",
+          "group": "3@1"
+        },
+        {
+          "command": "idev.renameProject",
+          "when": "viewItem == 'project attached'",
+          "group": "3@1"
+        },
+        {
+          "command": "idev.detach",
+          "when": "viewItem == 'project attached'",
+          "group": "3@2"
+        },
+        {
+          "command": "idev.removeProject",
+          "when": "viewItem =~ /^project/",
+          "group": "3@3"
+        },
+        {
+          "command": "idev.signIn",
+          "when": "viewItem == 'account signedout'",
+          "group": "inline@1"
+        },
+        {
+          "command": "idev.switchAccount",
+          "when": "viewItem == 'account signedin'",
+          "group": "inline@1"
+        },
+        {
+          "command": "idev.switchAccount",
+          "when": "viewItem =~ /^account/",
+          "group": "1@1"
+        },
+        {
+          "command": "idev.refreshQuotas",
+          "when": "view == idev.hosts && viewItem == aiquotas",
+          "group": "inline@1"
+        },
+        {
+          "command": "idev.signOut",
+          "when": "viewItem == 'account signedin'",
+          "group": "2@1"
+        },
+        {
+          "command": "idev.freeMemory",
+          "when": "view == idev.hosts && viewItem =~ /^(machine|memory)$/",
+          "group": "inline@1"
+        },
+        {
+          "command": "idev.freeDisk",
+          "when": "view == idev.hosts && viewItem == disk",
+          "group": "inline@1"
+        },
+        {
+          "command": "idev.freeMemory",
+          "when": "viewItem == host",
+          "group": "1@1"
+        },
+        {
+          "command": "idev.freeDisk",
+          "when": "viewItem == host || viewItem == machine",
+          "group": "1@2"
+        },
+        {
+          "command": "idev.plan",
+          "when": "viewItem =~ /^project/",
+          "group": "0@0"
+        },
+        {
+          "command": "idev.newSession",
+          "when": "viewItem == sessions",
+          "group": "inline@1"
+        },
+        {
+          "command": "idev.earlier",
+          "when": "viewItem == sessions",
+          "group": "1@1"
+        },
+        {
+          "command": "idev.task",
+          "when": "viewItem == tasks",
+          "group": "inline@1"
+        },
+        {
+          "command": "idev.port",
+          "when": "viewItem == ports",
+          "group": "1@1"
+        },
+        {
+          "command": "idev.moveToGroup",
+          "when": "viewItem =~ /^project (attached|loose)/",
+          "group": "3@0"
+        },
+        {
+          "command": "idev.newGroup",
+          "when": "viewItem =~ /^project (attached|loose)/",
+          "group": "3@0.5"
+        },
+        {
+          "command": "idev.renameGroup",
+          "when": "viewItem == group",
+          "group": "1@1"
+        },
+        {
+          "command": "idev.removeGroup",
+          "when": "viewItem == group",
+          "group": "1@2"
+        },
+        {
+          "command": "idev.attachMany",
+          "when": "viewItem == loose",
+          "group": "inline@1"
+        },
+        {
+          "command": "idev.attachMany",
+          "when": "viewItem == loose",
+          "group": "1@1"
+        },
+        {
+          "command": "idev.newGroup",
+          "when": "viewItem == host",
+          "group": "1@1"
+        },
+        {
+          "command": "idev.fileChanges",
+          "when": "viewItem =~ /^file.* changed/",
+          "group": "inline@1"
+        },
+        {
+          "command": "idev.fileChanges",
+          "when": "viewItem =~ /^file.* changed/",
+          "group": "1@1"
+        },
+        {
+          "command": "idev.fileFinder",
+          "when": "viewItem =~ /^(file|dir) here/",
+          "group": "1@2"
+        },
+        {
+          "command": "idev.filePath",
+          "when": "viewItem =~ /^(file|dir) /",
+          "group": "2@1"
+        },
+        {
+          "command": "idev.fileRelative",
+          "when": "viewItem =~ /^(file|dir) /",
+          "group": "2@2"
+        },
+        {
+          "command": "idev.filesHere",
+          "when": "viewItem =~ /^project/",
+          "group": "0@0.5"
+        },
+        {
+          "command": "idev.cost",
+          "when": "viewItem =~ /^project/",
+          "group": "0@0.7"
+        },
+        {
+          "command": "idev.audit",
+          "when": "viewItem =~ /^project/",
+          "group": "0@0.8"
+        },
+        {
+          "submenu": "idev.color",
+          "when": "view == idev.sessions && viewItem =~ /^(project|group|chat|fav|task) ?/ && viewItem != tasks",
+          "group": "4@1"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "idev.show",
+          "when": "false"
+        },
+        {
+          "command": "idev.diff",
+          "when": "false"
+        },
+        {
+          "command": "idev.review",
+          "when": "false"
+        },
+        {
+          "command": "idev.reply",
+          "when": "false"
+        },
+        {
+          "command": "idev.stop",
+          "when": "false"
+        },
+        {
+          "command": "idev.check",
+          "when": "false"
+        },
+        {
+          "command": "idev.merge",
+          "when": "false"
+        },
+        {
+          "command": "idev.drop",
+          "when": "false"
+        },
+        {
+          "command": "idev.star",
+          "when": "false"
+        },
+        {
+          "command": "idev.unstar",
+          "when": "false"
+        },
+        {
+          "command": "idev.renameSession",
+          "when": "false"
+        },
+        {
+          "command": "idev.stopSession",
+          "when": "false"
+        },
+        {
+          "command": "idev.removeSession",
+          "when": "false"
+        },
+        {
+          "command": "idev.browse",
+          "when": "false"
+        },
+        {
+          "command": "idev.attach",
+          "when": "false"
+        },
+        {
+          "command": "idev.detach",
+          "when": "false"
+        },
+        {
+          "command": "idev.renameProject",
+          "when": "false"
+        },
+        {
+          "command": "idev.removeProject",
+          "when": "false"
+        },
+        {
+          "command": "idev.moveToGroup",
+          "when": "false"
+        },
+        {
+          "command": "idev.renameGroup",
+          "when": "false"
+        },
+        {
+          "command": "idev.removeGroup",
+          "when": "false"
+        },
+        {
+          "command": "idev.rename",
+          "when": "false"
+        },
+        {
+          "command": "idev.filesRefresh",
+          "when": "false"
+        },
+        {
+          "command": "idev.fileChanges",
+          "when": "false"
+        },
+        {
+          "command": "idev.filePath",
+          "when": "false"
+        },
+        {
+          "command": "idev.fileRelative",
+          "when": "false"
+        },
+        {
+          "command": "idev.fileFinder",
+          "when": "false"
+        },
+        {
+          "command": "idev.filesHere",
+          "when": "false"
+        },
+        {
+          "command": "idev.colorRed",
+          "when": "false"
+        },
+        {
+          "command": "idev.colorOrange",
+          "when": "false"
+        },
+        {
+          "command": "idev.colorYellow",
+          "when": "false"
+        },
+        {
+          "command": "idev.colorGreen",
+          "when": "false"
+        },
+        {
+          "command": "idev.colorBlue",
+          "when": "false"
+        },
+        {
+          "command": "idev.colorPurple",
+          "when": "false"
+        },
+        {
+          "command": "idev.colorGray",
+          "when": "false"
+        },
+        {
+          "command": "idev.colorNone",
+          "when": "false"
+        },
+        {
+          "command": "idev.clearSearch",
+          "when": "idev.filtered"
+        }
+      ],
+      "idev.color": [
+        {
+          "command": "idev.colorRed",
+          "group": "1@1"
+        },
+        {
+          "command": "idev.colorOrange",
+          "group": "1@2"
+        },
+        {
+          "command": "idev.colorYellow",
+          "group": "1@3"
+        },
+        {
+          "command": "idev.colorGreen",
+          "group": "1@4"
+        },
+        {
+          "command": "idev.colorBlue",
+          "group": "1@5"
+        },
+        {
+          "command": "idev.colorPurple",
+          "group": "1@6"
+        },
+        {
+          "command": "idev.colorGray",
+          "group": "1@7"
+        },
+        {
+          "command": "idev.colorNone",
+          "group": "2@1"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "idev.switch",
+        "key": "ctrl+alt+p",
+        "mac": "ctrl+alt+p"
+      },
+      {
+        "command": "idev.newSession",
+        "key": "ctrl+alt+n",
+        "mac": "ctrl+alt+n"
+      },
+      {
+        "command": "idev.openSession",
+        "key": "ctrl+alt+o",
+        "mac": "ctrl+alt+o"
+      },
+      {
+        "command": "idev.rename",
+        "key": "f2",
+        "when": "focusedView == idev.sessions && !inputFocus"
+      },
+      {
+        "command": "idev.search",
+        "key": "ctrl+f",
+        "mac": "cmd+f",
+        "when": "focusedView == idev.sessions && !inputFocus"
+      },
+      {
+        "command": "idev.search",
+        "key": "ctrl+alt+f",
+        "mac": "ctrl+alt+f"
+      },
+      {
+        "command": "idev.clearSearch",
+        "key": "escape",
+        "when": "focusedView == idev.sessions && idev.filtered && !inputFocus"
+      }
+    ],
+    "submenus": [
+      {
+        "id": "idev.color",
+        "label": "Color"
+      }
+    ]
+  }
+}

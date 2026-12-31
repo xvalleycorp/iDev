@@ -1,0 +1,471 @@
+#!/bin/bash
+# idev: mã nguồn nằm ở máy giữ dự án, máy đang ngồi chỉ điều phối. Chạy trên macOS, Linux và WSL2.
+set -euo pipefail
+
+SELF=$(readlink "$0" 2>/dev/null || true); [ -n "$SELF" ] || SELF=$0
+HERE=$(cd "$(dirname "$SELF")/.." && pwd)
+CONF=${IDEV_CONF:-$HERE/hosts.conf}
+BOOK=${IDEV_BOOK:-$HERE/projects.conf}
+if [ "$(uname -s)" = Darwin ]; then
+  CACHE=${IDEV_CACHE:-$HOME/Library/Caches/idev}
+else
+  CACHE=${IDEV_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/idev}
+fi
+EXCLUDES=(--exclude=.venv/ --exclude=node_modules/ --exclude=.build/ --exclude=DerivedData/ --exclude=__pycache__/ --exclude=.DS_Store)
+
+PATH=$PATH:$HOME/.local/bin:/opt/homebrew/bin:/Applications/Visual\ Studio\ Code.app/Contents/Resources/app/bin
+
+die()  { echo "idev: $*" >&2; exit 1; }
+usage() { cat <<'U'
+idev setup                            write SSH config for the hosts in hosts.conf (keeps a backup)
+idev doctor                           check each host and how to fix it
+idev ls                               list projects by host
+idev open                             one VS Code window for all projects on the default host (-H HOST for another)
+idev open  PROJECT                    open one project; code and extensions run on its host
+idev sh    PROJECT                    persistent terminal (tmux), survives disconnects
+idev run   PROJECT -- COMMAND         run a command on its host, see the output here
+idev where PROJECT                    print host:path of a project
+idev port  PROJECT PORT [PORT...]     forward the host's ports to localhost
+idev app   PROJECT PATH.app [-- BUILD_COMMAND]   build on its host, run the app here (macOS)
+idev project                          new, clone, attach, detach, rename, remove a project
+idev usage                            what uses memory, swap, CPU and disk on each host
+idev cost   [PROJECT] [week|DAYS]     how much of the plan, or of the API budget, AI has used, with tokens, and where to use less
+idev audit  [PROJECT]                 where projects and hosts are open to harm (security) or likely to lose work (operations); reads only
+idev push  FOLDER                     copy a project from here to a host, never deletes the original
+idev deploy                           install idev and the agent guide on every host (rerun after editing idev)
+idev status --json                    hosts, projects, tasks (used by the iDev extension)
+idev hub                              chat sessions on a host, JSON lines (used by the iDev extension)
+
+Claude Code (claude) and Antigravity (agy) working together. PROMPT "-" reads stdin.
+idev ask    PROJECT AGENT [--model M] PROMPT                    read-only question, waits for the answer
+idev task   PROJECT AGENT [--model M] [--check COMMAND] PROMPT  edit code on its own branch, prints the task ID
+                                      a failed check goes back to the agent up to 2 times; --fix 0 turns that off
+                                      --must "CONDITION" (repeatable): must hold at the end, the reviewer answers each one
+idev review PROJECT AGENT ID [NOTE]                             have the other agent review a task
+idev reply  PROJECT ID PROMPT                                   continue the same session
+idev tasks  PROJECT                                             list tasks and their state
+idev show|diff|stop|drop PROJECT ID
+idev check  PROJECT ID [COMMAND]                                bring the project's newest commits into the task's branch, test again
+idev risk   PROJECT ID [TEXT]                                   risk level from the changed paths; TEXT notes what breaks if it is wrong
+idev drill  PROJECT [ID [AGENT]]                                plant one flaw in a scratch copy, see if check and review catch it; no ID: totals
+                                      with the ID of a drill: do not count it, its flaw was harmless
+idev plan   PROJECT                                             items of the plans in the project's own Markdown, and whether each still holds
+idev plan   PROJECT note|must|check|answer REF TEXT             write a decision, a condition, a check command or an answer under an item;
+                                      check REF@2 is the check of its 2nd condition only
+idev plan   PROJECT needs|trust REF TEXT                       what the item rests on (G2, docs/ROADMAP.md#G3), what it takes on trust
+idev plan   PROJECT done|undo REF, add FILE[#KEY] TEXT          tick or add an item; the file is edited, not committed
+idev plan   PROJECT prove [REF [COMMAND]]                       run the check again on today's code; no REF: every finished item with old evidence
+idev plan   PROJECT challenge [AGENT] [FILE|REF]                have an AI that did not write it try to refute what is claimed as done
+idev plan   PROJECT sweep [start [N|FILE] [AGENT]]             have one AI sort the open items against today's code and the other refute it; no word: results
+idev plan   PROJECT sweep ok|done|drop|keep ID N,N|all         close or keep what they found; answer ID N TEXT; goal ID N puts a goal into the plan
+idev plan   PROJECT built [map|read [N|AREA] [AGENT]]           have one AI write down what the code does, in docs/specs/built/, and the other refute it; no word: results
+idev plan   PROJECT built fine|wrong FILE#B1 [TEXT]            it is intended, or a mistake to fix; auto on|off reads changed code again by itself
+idev plan   PROJECT specs, draft SPEC [AGENT]                    which parts of a spec have an item; have an AI propose the missing ones
+idev plan   PROJECT take|skip ID N,N|all, leave SPEC#PART      add or dismiss what it proposed; record that a part is out of scope on purpose
+idev plan   PROJECT delivery, report today|week|client [AGENT] progress and what waits for you; a report whose sentences are checked against the facts
+idev plan   PROJECT report handover [FILE]                     a handover document, its known limits first
+                                      give an item to an agent: idev task PROJECT AGENT --plan REF "extra note, may be empty"
+idev merge  PROJECT ID [--force]                                merge the task's branch; refuses unless its check passed on this exact code
+Add  -H HOST  right after the command name to pick a host.
+U
+}
+
+names() { awk '!/^#/ && NF>=5 && $2!="local" {print $1}' "$CONF"; here; }  # máy ở xa trước, máy đang ngồi sau cùng
+here()  {
+  local n
+  n=$(scutil --get LocalHostName 2>/dev/null || hostname -s 2>/dev/null || hostname 2>/dev/null || true)
+  awk -v n="$n" '!/^#/ && NF>=5 && $2=="local" && $5==n {print $1; exit}' "$CONF"
+}
+field() { awk -v n="$1" -v f="$2" '!/^#/ && $1==n {print $f}' "$CONF"; }
+root()  { field "$1" 4; }
+booked() { [ -f "$BOOK" ] && awk -v n="$1" -v f="$2" '!/^#/ && $1==n { if (f==2) print $2; else { sub(/^[^ \t]+[ \t]+[^ \t]+[ \t]+/, ""); print }; exit }' "$BOOK" || true; }
+dir_of() { # dir_of MÁY DỰ_ÁN: danh bạ trước, rồi tới thư mục gốc
+  if [ "$(booked "$2" 2)" = "$1" ]; then booked "$2" 3; else echo "$(root "$1")/$2"; fi
+}
+known() { [ -n "$(field "$1" 2)" ] || die "unknown host '$1' in $CONF"; }
+is_self() {
+  [ "$(field "$1" 2)" != local ] || { [ "$(here)" = "$1" ]; return; }
+  [ -z "${IDEV_NO_SELF:-}" ] || return 1
+  local ip; ip=$(field "$1" 2)
+  if command -v ifconfig >/dev/null 2>&1; then
+    ifconfig | grep -q "inet $ip "
+  elif command -v ip >/dev/null 2>&1; then
+    ip -o addr show | grep -q "inet $ip/"
+  else
+    hostname -I 2>/dev/null | grep -qw "$ip"
+  fi
+}
+valid() { # tên dự án, hoặc thư-mục/repo ngay trong thư mục gốc
+  case "$1" in ''|.|..|-*|/*|*/|*/*/*|./*|../*|*/.|*/..) die "invalid project name: '$1'";; esac; }
+
+# Login shell của máy đó: zsh trên macOS, thường là bash trên Linux.
+LOGIN='case "${SHELL##*/}" in zsh|bash) exec "$SHELL" -lc "$0";; esac; command -v zsh >/dev/null 2>&1 && exec zsh -lc "$0"; exec bash -lc "$0"'
+
+# on MÁY CHUỖI_LỆNH: chạy trong login shell để có PATH của Homebrew.
+on() {
+  local h=$1 cmd="PATH=\$PATH:\$HOME/.local/bin; $2"; shift 2
+  [ "$(field "$h" 2)" != local ] || is_self "$h" || die "$h is a computer that only works on its own projects, run this there"
+  if is_self "$h"; then sh -c "$LOGIN" "$cmd"
+  else ssh ${1+"$@"} "$h" "sh -c $(printf %q "$LOGIN") $(printf %q "$cmd")"; fi
+}
+
+# Tìm máy đang giữ dự án. Báo lỗi nếu có ở hai máy hoặc có máy không vào được.
+locate() {
+  local p=$1 h rc found="" down=""
+  h=$(booked "$p" 2); [ -z "$h" ] || { known "$h"; echo "$h"; return; }
+  for h in $(names); do
+    [ "$(field "$h" 2)" != local ] || continue  # thư mục ở máy đang ngồi có thể là bản cũ của thứ đã chuyển đi: không tự chọn
+    rc=0; on "$h" "test -d $(printf %q "$(root "$h")/$p") && exit 0 || exit 44" -o BatchMode=yes -o ConnectTimeout=6 </dev/null 2>/dev/null || rc=$?
+    case $rc in 0) found="$found $h";; 44) ;; *) down="$down $h";; esac
+  done
+  set -- $found
+  [ $# -le 1 ] || die "'$p' exists on several hosts:$found. Pick one with -H."
+  h=$(here); [ $# -eq 1 ] || [ -z "$h" ] || [ ! -d "$(root "$h")/$p" ] ||
+    die "'$p' is only on this computer and not in the list. If this copy is the one to use: idev project -H $h attach '$(root "$h")/$p', or add -H $h once${down:+. Unreachable:$down}"
+  [ $# -eq 1 ] || die "project '$p' not found.${down:+ Unreachable:$down (run: idev doctor)}"
+  [ -z "$down" ] || echo "idev: could not check$down" >&2
+  echo "$1"
+}
+
+setup() {
+  local dir=$HOME/.ssh out h
+  out=$dir/idev.conf
+  mkdir -p "$dir"; chmod 700 "$dir"; touch "$dir/config"; chmod 600 "$dir/config"
+  { echo "# Generated by 'idev setup' from $CONF. Do not edit."
+    for h in $(names); do
+      [ "$(field "$h" 2)" != local ] || continue
+      cat <<C
+Host $h
+  HostName $(field "$h" 2)
+  HostKeyAlias $(field "$h" 5)
+  User $(field "$h" 3)
+  IdentityFile ~/.ssh/id_ed25519
+  ServerAliveInterval 15
+  ServerAliveCountMax 4
+  ControlMaster auto
+  ControlPath ~/.ssh/cm-%C
+  ControlPersist 10m
+C
+    done; } > "$out"
+  chmod 600 "$out"
+  if ! grep -qx 'Include ~/.ssh/idev.conf' "$dir/config"; then
+    cp -p "$dir/config" "$dir/config.before-idev"
+    { echo 'Include ~/.ssh/idev.conf'; echo; cat "$dir/config.before-idev"; } > "$dir/config"
+  fi
+  echo "Wrote $out"
+}
+
+doctor() {
+  local h bad=0
+  for h in $(names); do
+    echo "== $h ($(field "$h" 2))"
+    if ! is_self "$h" && ! nc -z -G 4 "$(field "$h" 2)" 22 2>/dev/null; then
+      echo "  ✗ port 22 unreachable: check Tailscale, sleep, Remote Login"; bad=1; continue
+    fi
+    if ! on "$h" true -o BatchMode=yes -o ConnectTimeout=6 </dev/null 2>/dev/null; then
+      echo "  ✗ SSH key not accepted. Run: ssh-copy-id -i ~/.ssh/id_ed25519.pub $h"; bad=1; continue
+    fi
+    echo "  ✓ SSH"
+    on "$h" '
+      mac=; [ "$(uname -s)" != Darwin ] || mac=1
+      if [ $mac ]; then echo "  $(sysctl -n machdep.cpu.brand_string), $(( $(sysctl -n hw.memsize) / 1073741824 )) GB, macOS $(sw_vers -productVersion), $(df -h /System/Volumes/Data | awk "END{print \$4}") free"
+      else echo "  $(uname -m), $(awk "/^MemTotal/{print int(\$2 / 1048576 + 0.5)}" /proc/meminfo) GB, $(. /etc/os-release 2>/dev/null; echo "${PRETTY_NAME:-Linux}"), $(df -h ~ | awk "END{print \$4}") free"; fi
+      for t in git $([ -e ~/.idev/here ] || echo tmux) node python3 claude; do command -v $t >/dev/null && echo "  ✓ $t" || echo "  ✗ missing $t"; done
+      [ $mac ] || { command -v bwrap >/dev/null && echo "  ✓ bubblewrap" || echo "  ✗ missing bubblewrap: check commands run without a sandbox"; exit 0; }
+      xcodebuild -version >/dev/null 2>&1 && echo "  ✓ Xcode" || echo "  - full Xcode not installed"
+      [ -e ~/.idev/here ] && exit 0
+      s=$(pmset -g | awk "\$1==\"sleep\"{print \$2}"); [ "$s" = 0 ] && echo "  ✓ never sleeps" || echo "  ✗ sleeps after $s min. Fix on that Mac: sudo pmset -a sleep 0"' </dev/null || bad=1
+  done
+  return $bad
+}
+
+list() {
+  local h
+  echo "== registry"; [ ! -f "$BOOK" ] || grep -vE '^#|^$' "$BOOK" | sed 's/^/  /'
+  for h in $(names); do
+    echo "== $h"
+    on "$h" "ls -1 $(printf %q "$(root "$h")")" -o BatchMode=yes -o ConnectTimeout=6 </dev/null 2>/dev/null | sed 's/^/  /' || echo "  unreachable"
+  done
+}
+
+push() {
+  local src p h dst diff
+  src=$(cd "$1" 2>/dev/null && pwd -P) || die "no such folder '$1'"
+  p=$(basename "$src"); valid "$p"; h=${HOST:-$(names | head -1)}; known "$h"
+  is_self "$h" && die "$h is this computer"
+  dst=$(root "$h")/$p
+  # Chép vào thư mục tạm rồi mới đổi tên, nên rớt mạng thì chạy lại là chép tiếp.
+  local rc=0 tmp; tmp=$(root "$h")/.idev-partial-$p
+  # 44 = đã có sẵn; mã khác 0 còn lại là lỗi kết nối.
+  on "$h" "[ ! -e $(printf %q "$dst") ] || exit 44; mkdir -p $(printf %q "$tmp")" || rc=$?
+  [ $rc -ne 44 ] || die "$h:$dst already exists, not overwriting"
+  [ $rc -eq 0 ] || die "could not create the folder on $h"
+  rsync -a --delete "${EXCLUDES[@]}" "$src/" "$h:$(printf %q "$tmp")/" || die "copy interrupted, original intact. Run again to resume."
+  diff=$(rsync -anci --delete "${EXCLUDES[@]}" "$src/" "$h:$(printf %q "$tmp")/") || die "could not verify checksums"
+  # Dòng bắt đầu bằng '.' chỉ khác thuộc tính, không khác nội dung.
+  diff=$(printf '%s\n' "$diff" | grep -v '^\.' | grep . || true)
+  [ -z "$diff" ] || { printf '%s\n' "$diff" | head -20; die "checksum mismatch (files being edited, or faulty hardware). Run again, keep the original."; }
+  on "$h" "[ ! -e $(printf %q "$dst") ] && mv $(printf %q "$tmp") $(printf %q "$dst")" || die "could not rename to $h:$dst"
+  echo "Copied and verified: $h:$dst. The original $src is still here."
+}
+
+fits() { # Studio chạy macOS mới hơn: app build không khai mức tối thiểu thì macOS ở đây từ chối mở
+  local exe min here
+  xcode-select -p >/dev/null 2>&1 || return 0
+  exe=$(plutil -extract CFBundleExecutable raw "$1/Contents/Info.plist" 2>/dev/null) || return 0
+  min=$(vtool -show-build "$1/Contents/MacOS/$exe" 2>/dev/null | awk '$1=="minos"{print $2; exit}'); here=$(sw_vers -productVersion)
+  [ -z "$min" ] || [ "$(printf '%s\n%s\n' "$min" "$here" | sort -V | tail -1)" = "$here" ] ||
+    die "$(basename "$1") needs macOS $min but this Mac has $here. Rebuild it with MACOSX_DEPLOYMENT_TARGET=${here%%.*}.0 (or set the project's minimum macOS)"
+}
+
+app() {
+  local p=$1 rel=$2 h=$3 build=${4:-} dst
+  case "$rel" in *.app) ;; *) die "need a path to a .app";; esac
+  case "/$rel/" in */../*) die "invalid path";; esac
+  [ -z "$build" ] || in_project "$h" "$p" "$build"
+  dst=$CACHE/$p/$(basename "$rel"); mkdir -p "$dst"
+  pkill -f "^$dst/Contents/MacOS/" 2>/dev/null || true
+  if is_self "$h"; then rsync -a --delete "$(dir_of "$h" "$p")/$rel/" "$dst/"
+  else rsync -a --delete "$h:$(printf %q "$(dir_of "$h" "$p")/$rel")/" "$dst/"; fi
+  codesign --verify --deep --strict "$dst" || die "app signature broken after copying"
+  fits "$dst"
+  echo "$dst"
+  [ -n "${IDEV_NO_OPEN:-}" ] || open "$dst"
+}
+
+in_project() { # caffeinate giữ máy Mac thức khi lệnh đang chạy; Linux không có nó
+  local tty=-T; [ -t 0 ] && [ -t 1 ] && tty=-t
+  on "$1" "cd $(printf %q "$(dir_of "$1" "$2")") && { s=bash; [ -z \"\${ZSH_VERSION:-}\" ] || s=zsh; set --; ! command -v caffeinate >/dev/null 2>&1 || set -- caffeinate -i; \"\$@\" \$s -c $(printf %q "$3"); }" $tty
+}
+
+agent() { # agent MÁY LỆNH THAM_SỐ...: gọi idev-agent trên máy giữ dự án, lời giao đi qua stdin
+  local h=$1 tty=-T; shift; [ "$1" = shell ] && tty=-t
+  on "$h" "[ -x ~/.idev/bin/idev-agent ] || { echo 'idev: not installed on this host, run: idev deploy' >&2; exit 1; }; exec ~/.idev/bin/idev-agent$(printf ' %q' "$@")" $tty
+}
+
+coop() { # tách tuỳ chọn, tham số và lời giao (luôn là tham số cuối)
+  local need=2 opts=() args=() text=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --model|--check|--fix|--must|--plan) [ $# -ge 2 ] || die "$1 needs a value"; opts+=("$1=$2"); shift 2 ;;
+      *) args+=("$1"); shift ;;
+    esac
+  done
+  [ "$CMD" = review ] && [ ${#args[@]} -eq 2 ] && args+=("")
+  [ "$CMD" = review ] && need=3
+  [ ${#args[@]} -eq $need ] || die "wrong number of arguments, see: idev help"
+  text=${args[$((need-1))]}; unset "args[$((need-1))]"
+  if [ "$text" = - ]; then agent "$H" "$CMD" "$DIR" "${args[@]}" ${opts[@]+"${opts[@]}"}
+  else printf %s "$text" | agent "$H" "$CMD" "$DIR" "${args[@]}" ${opts[@]+"${opts[@]}"}; fi
+}
+
+deploy() {
+  local h list
+  mkdir -p "$HOME/.idev"; chmod 700 "$HOME/.idev"
+  book_pull  # đừng đè danh bạ mới hơn mà một Studio đang giữ
+  [ -f "$BOOK" ] || : > "$BOOK"
+  # local/ giữ hướng dẫn riêng của chủ (AGENTS.md, pointer.md); không có thì dùng bản chung.
+  local guide=$HERE own=()
+  [ ! -f "$HERE/local/AGENTS.md" ] || guide=$HERE/local
+  if [ -f "$HERE/local/pointer.md" ]; then own=(-C "$HERE/local" pointer.md); elif [ -f "$HERE/pointer.md" ]; then own=(-C "$HERE" pointer.md); fi
+  if [ "$HERE" != "$HOME/.idev" ]; then
+    cp "$guide/AGENTS.md" "$HOME/.idev/AGENTS.md"
+    [ ${#own[@]} -eq 0 ] || cp "${own[1]}/pointer.md" "$HOME/.idev/pointer.md"
+  fi
+  python3 "$HERE/bin/idev-agent" _install guide && echo "✓ this computer"
+  for h in $(names); do
+    is_self "$h" && [ "$HERE" = "$HOME/.idev" ] && continue
+    list=projects.conf; [ ! -f "$HERE/checks.conf" ] || list="$list checks.conf"
+    # Máy đang ngồi: danh bạ là một tệp duy nhất ở đây, nên nối tới chứ không chép (chép qua symlink sẽ đè chính bản gốc).
+    if [ "$(here)" = "$h" ]; then list=${list#projects.conf}; touch "$HOME/.idev/here"; ln -sfn "$BOOK" "$HOME/.idev/projects.conf"; fi
+    if tar -C "$HERE" -cf - bin/idev bin/idev-agent bin/idev_plan.py bin/idev_files.py bin/idev_deliver.py bin/idev_sweep.py bin/idev_built.py bin/idev-hub bin/idev-usage bin/idev-cost bin/idev-audit acp/package.json acp/package-lock.json hosts.conf $list -C "$guide" AGENTS.md ${own[@]+"${own[@]}"} | on "$h" 'mkdir -p ~/.idev && chmod 700 ~/.idev && tar -C ~/.idev -xf - && python3 ~/.idev/bin/idev-agent _install all '"$h" -o BatchMode=yes -o ConnectTimeout=6
+    then echo "✓ $h"
+    else echo "✗ $h: install failed"; fi
+  done
+}
+
+ask_hub() { # ask_hub MÁY KHOÁ GIÁ_TRỊ...: một yêu cầu về thư mục dự án tới hub trên máy đó
+  local h=$1; shift
+  python3 -c 'import json,sys; a=sys.argv[1:]; print(json.dumps({"op":"project",**dict(zip(a[::2],a[1::2]))}))' "$@" |
+    on "$h" "[ -x ~/.idev/bin/idev-hub ] || { echo 'idev: not installed on this host, run: idev deploy' >&2; exit 1; }; exec ~/.idev/bin/idev-hub ask" -T -o BatchMode=yes -o ConnectTimeout=8
+}
+
+book() { python3 "$HERE/bin/idev-agent" "$@"; }
+
+book_pull() { # lấy danh bạ mới nhất trước khi sửa, phòng khi vừa có máy khác sửa
+  local h t
+  for h in $(names); do
+    is_self "$h" && continue
+    t=$(on "$h" "cat ~/.idev/projects.conf" -T -o BatchMode=yes -o ConnectTimeout=4 </dev/null 2>/dev/null) || continue
+    printf '%s\n' "$t" | book _book-take "$BOOK" -
+  done
+}
+
+book_push() {
+  local h
+  for h in $(names); do
+    if is_self "$h"; then book _book-take "$BOOK" "$h" </dev/null
+    else on "$h" "python3 ~/.idev/bin/idev-agent _book-take ~/.idev/projects.conf $h" -T -o BatchMode=yes -o ConnectTimeout=6 <"$BOOK" ||
+      echo "idev: $h did not get the new list, it will on the next change or idev deploy" >&2; fi
+  done
+}
+
+project_usage() { cat >&2 <<'U'
+idev project new    NAME              create an empty git project on a host
+idev project clone  URL [NAME]        clone a Git repository onto a host
+idev project attach PATH [NAME]       add a folder already on a host to the list
+idev project detach NAME              take it off the list, files stay where they are
+idev project rename NAME NEW_NAME     change the name in the list, the folder keeps its name
+idev project info   NAME              uncommitted files, unpushed commits, programs still using it
+idev project remove NAME --yes        move the folder to that host's Trash and take it off the list
+idev project group  GROUP [NAME...]   make a group under that host, or put its projects in it (--before NAME sets the place)
+idev project ungroup NAME...          take projects out of their group
+idev project group-rename GROUP NEW   also: group-drop GROUP, group-move GROUP [BEFORE_GROUP]
+Put  -H HOST  before new, clone, attach or a group command to pick a host:  idev project -H build-server new NAME
+U
+  exit 2; }
+
+project() {
+  local do=${1:-} a=${2:-} b=${3:-} h=${HOST:-$(names | head -1)} path="" name=""
+  [ -z "${IDEV_IN_TASK:-}" ] || die "a running task may not manage projects"
+  [ -n "$a" ] || [ "$do" = folders ] || project_usage
+  case "$do" in
+    folders) ask_hub "$h" do folders path "$a"; return ;;
+    info) h=${HOST:-$(locate "$a")}; ask_hub "$h" do info path "$(dir_of "$h" "$a")"; return ;;
+    group|ungroup|group-rename|group-drop|group-move) book_pull; book _book "$BOOK" "$do" "$HOST" "${@:2}"; book_push; return ;;
+    new|clone|attach|detach|rename|remove) book_pull ;;
+    *) project_usage ;;
+  esac
+  case "$do" in
+    detach) book _book "$BOOK" drop "$a" ;;
+    rename) [ -n "$b" ] || project_usage; book _book "$BOOK" rename "$a" "$b" ;;
+    remove)
+      valid "$a"; h=${HOST:-$(locate "$a")}; path=$(dir_of "$h" "$a")
+      [ "$b" = --yes ] || die "this moves $h:$path to the Trash. Look at 'idev project info $a' first, then add --yes"
+      ask_hub "$h" do trash path "$path" >/dev/null
+      [ "$(booked "$a" 2)" != "$h" ] || book _book "$BOOK" drop "$a"
+      echo "Moved $path to the Trash on $h" ;;
+    *)
+      case "$do" in
+        new) name=$a; path=$(root "$h")/$name ;;
+        clone) name=${b:-$(basename "${a%/}" .git)}; path=$(root "$h")/$name ;;
+        attach) path=$a; name=${b:-$(basename "$a" | tr '[:upper:] ' '[:lower:]-')} ;;
+      esac
+      # Kiểm tên trước, để không tạo thư mục rồi mới báo lỗi.
+      case "$name" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) die "a project name may only use letters without accents, digits, . _ -";; esac
+      [ -z "$(booked "$name" 2)" ] || die "a project named $name already exists"
+      if [ "$do" = attach ]; then
+        path=$(ask_hub "$h" do info path "$path" | python3 -c 'import json,sys; print(json.load(sys.stdin)["path"])' 2>/dev/null) || die "no such folder on $h: $a"
+      else ask_hub "$h" do "$do" path "$path" url "$a" >/dev/null; fi
+      book _book "$BOOK" add "$name" "$h" "$path"; echo "$name" ;;
+  esac
+  book_push
+}
+
+hub() { # kết nối riêng, không đi chung ControlMaster: nó mở suốt và phải tự chết khi mất mạng
+  local h=${HOST:-$(names | head -1)}
+  on "$h" "[ -x ~/.idev/bin/idev-hub ] || { echo 'idev: not installed on this host, run: idev deploy' >&2; exit 1; }; exec ~/.idev/bin/idev-hub bridge" -T -o BatchMode=yes -o ConnectTimeout=8 -o ControlMaster=no -o ControlPath=none
+}
+
+status() { # hỏi các máy cùng lúc; máy không vào được vẫn có mặt với ok=false
+  local h t first=1; t=$(mktemp -d); trap "rm -rf '$t'" EXIT
+  for h in $(names); do
+    ( on "$h" "exec ~/.idev/bin/idev-agent status $(printf %q "$(root "$h")") $h" -T -o BatchMode=yes -o ConnectTimeout=6 </dev/null >"$t/$h" 2>/dev/null || echo '{"ok":false}' >"$t/$h" ) &
+  done; wait
+  book _book-take "$BOOK" - "$t"/* || true  # máy khác vừa thêm hay bớt dự án
+  printf '['
+  for h in $(names); do
+    [ $first = 1 ] || printf ,; first=0
+    printf '{"name":"%s","ip":"%s","self":%s,"root":"%s","info":%s}' "$h" "$(field "$h" 2)" "$(is_self "$h" && echo true || echo false)" "$(root "$h")" "$(cat "$t/$h")"
+  done; printf ']\n'
+}
+
+usage_of() { # chỉ xem; giải phóng thì chủ bấm trong iDev
+  local h
+  for h in ${HOST:-$(names)}; do
+    echo "== $h"
+    on "$h" "exec ~/.idev/bin/idev-usage show" -T -o BatchMode=yes -o ConnectTimeout=6 </dev/null || echo "idev: could not read $h (not reachable, or run: idev deploy)" >&2
+    echo
+  done
+}
+
+cost_of() { # cost_of [DỰ_ÁN] [SỐ_NGÀY] [--json]: mỗi máy tự đọc lịch sử của nó, ở đây chỉ gộp
+  local h t p="" days=0 json=""
+  for h in "$@"; do case "$h" in --json) json=--json;; week) days=0;; [0-9]|[0-9][0-9]|[0-9][0-9][0-9]) days=$h;; -*) die "usage: idev cost [PROJECT] [week|DAYS]";; *) p=$h;; esac; done
+  t=$(mktemp -d); trap 'rm -rf "$t"' RETURN
+  mkdir "$t/ids" "$t/out"
+  for h in $(names); do  # hỏi đủ mọi máy dù chỉ xem một: phiên chép sang máy khác chỉ được tính một lần
+    ( on "$h" "exec ~/.idev/bin/idev-cost ids $h $days" -T -o BatchMode=yes -o ConnectTimeout=6 </dev/null >"$t/ids/$h" 2>/dev/null || : >"$t/ids/$h" ) &
+  done; wait
+  python3 "$HERE/bin/idev-cost" share $(for h in $(names); do echo "$t/ids/$h"; done)
+  for h in $(names); do  # đủ mọi máy, vì cả tài khoản chung một giới hạn; -H chỉ lọc lúc in
+    if [ -f "$t/ids/$h.drop" ]; then
+      ( on "$h" "exec ~/.idev/bin/idev-cost report $h $days" -T -o BatchMode=yes -o ConnectTimeout=6 <"$t/ids/$h.drop" >"$t/out/$h" 2>/dev/null || : >"$t/out/$h" ) &
+    else : >"$t/out/$h"; fi
+  done; wait
+  python3 "$HERE/bin/idev-cost" merge "$p" $json ${HOST:+--host=$HOST} "$t"/out/*
+}
+
+audit_of() { # audit_of [DỰ_ÁN] [--json] | accept MÃ LÝ_DO | reopen MÃ | note DỰ_ÁN MẢNG AGENT | deps DỰ_ÁN
+  local h t p="" json=""
+  case "${1:-}" in
+    accept|reopen|note) [ $# -ge 2 ] && [ -n "$HOST" ] || die "usage: idev audit $1 -H HOST …"; on "$HOST" "exec ~/.idev/bin/idev-audit $(printf '%q ' "$@")"; return;;
+    deps) [ $# -eq 2 ] || die "usage: idev audit deps PROJECT"; valid "$2"; h=${HOST:-$(locate "$2")}; on "$h" "exec ~/.idev/bin/idev-audit deps $(printf %q "$(dir_of "$h" "$2")")"; return;;
+  esac
+  for h in "$@"; do case "$h" in --json) json=--json;; -*) die "usage: idev audit [PROJECT] [--json]";; *) p=$h; valid "$p";; esac; done
+  if [ -n "$p" ] && [ -z "$HOST" ]; then HOST=$(locate "$p"); fi
+  t=$(mktemp -d); trap 'rm -rf "$t"' RETURN
+  for h in ${HOST:-$(names)}; do
+    ( on "$h" "exec ~/.idev/bin/idev-audit report $h ${p:+$(printf %q "$p")}" -T -o BatchMode=yes -o ConnectTimeout=6 </dev/null >"$t/$h" 2>/dev/null || : >"$t/$h" ) &
+  done; wait
+  python3 "$HERE/bin/idev-audit" merge $json "$t"/*
+}
+
+quote() { # một tham số: giữ nguyên như câu lệnh shell; nhiều tham số: bọc từng cái
+  if [ $# -eq 1 ]; then printf %s "$1"; else printf '%q ' "$@"; fi
+}
+
+open_all() { # một cửa sổ cho mọi dự án của một máy
+  local h=${HOST:-$(names | head -1)} f
+  f=$(dirname "$(root "$h")")/.idev/$h.code-workspace
+  if is_self "$h"; then code "$f"; else code --file-uri "vscode-remote://ssh-remote+$h$f"; fi
+}
+
+[ $# -gt 0 ] || { usage; exit 0; }
+CMD=$1; shift
+case "$CMD" in help|-h|--help) ;; *) [ -f "$CONF" ] || die "no list of computers yet. Copy hosts.conf.example to $CONF, put your computers in it, then run: idev setup";; esac
+HOST=""; if [ "${1:-}" = -H ]; then HOST=${2:-}; [ -n "$HOST" ] || die "-H needs a host name"; known "$HOST"; shift 2; fi
+
+[ "$CMD" = open ] && [ $# -eq 0 ] && CMD=open_all
+case "$CMD" in
+  open_all) open_all ;;
+  setup) setup ;;
+  doctor) doctor ;;
+  ls) list ;;
+  push) [ $# -eq 1 ] || die "usage: idev push FOLDER"; push "$1" ;;
+  deploy) deploy ;;
+  status) status ;;
+  hub) hub ;;
+  usage) usage_of ;;
+  cost) cost_of "$@" ;;
+  audit) audit_of "$@" ;;
+  project) project "$@" ;;
+  open|sh|run|port|app|where|ask|task|review|reply|tasks|show|diff|stop|check|risk|drill|merge|drop|plan)
+    [ $# -ge 1 ] || die "missing project name"
+    P=$1; shift; valid "$P"; H=${HOST:-$(locate "$P")}; DIR=$(dir_of "$H" "$P")
+    case "$CMD" in
+      open) if is_self "$H"; then code "$DIR"; else code --remote "ssh-remote+$H" "$DIR"; fi ;;
+      where) echo "$H:$DIR" ;;
+      sh) agent "$H" shell "$DIR" ;;
+      ask|task|review|reply) coop "$@" ;;
+      tasks|show|diff|stop|check|risk|drill|merge|drop|plan) agent "$H" "$CMD" "$DIR" "$@" </dev/null ;;
+      run) [ "${1:-}" = -- ] && shift; [ $# -ge 1 ] || die "missing command"; in_project "$H" "$P" "$(quote "$@")" ;;
+      port) [ $# -ge 1 ] || die "missing port"; is_self "$H" && die "the project is on this computer, open localhost directly"
+            A=(); for n in "$@"; do case "$n" in *[!0-9]*|'') die "invalid port: $n";; esac; A+=(-L "127.0.0.1:$n:localhost:$n"); echo "http://localhost:$n  ->  $H"; done
+            echo "Ctrl-C to stop"; exec ssh -N -o ControlMaster=no -o ControlPath=none -o ExitOnForwardFailure=yes "${A[@]}" "$H" ;;
+      app) [ $# -ge 1 ] || die "missing .app path"; R=$1; shift; [ "${1:-}" = -- ] && shift
+           B=""; [ $# -eq 0 ] || B=$(quote "$@"); app "$P" "$R" "$H" "$B" ;;
+    esac ;;
+  help|-h|--help) usage ;;
+  *) usage >&2; exit 2 ;;
+esac

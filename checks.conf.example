@@ -1,0 +1,13 @@
+# Optional. Copy to checks.conf, then run `idev deploy`. Only the owner edits it.
+# Each line: PROJECT followed by one or more of the words below. A project without a line gets the full sandbox.
+#
+#   network        may reach the Internet, for example for `npm ci`
+#   port:5432      may talk to a service that already runs on this port
+#   read:~/X       may read this folder. Quote the word if the path has spaces: "read:~/A B"
+#   write:~/X      may write to this folder
+#   off            no sandbox: the check then has all of your rights. Needed for the iOS simulator
+#   risk:src/auth  a task that touches this folder, file or pattern is high risk: it cannot be merged until the
+#                  other agent has reviewed it and passed it. * works, and you may repeat it.
+#                  Good candidates: money, permissions, sign-in, migrations
+#
+# my-app        network port:5432 risk:src/auth "risk:*/migrations"

@@ -1,0 +1,599 @@
+#!/usr/bin/env python3
+"""Máy này và các dự án của nó đang hở ở đâu (security) và dễ hỏng việc ở đâu (operations).
+
+  idev-audit report MÁY [DỰ_ÁN]             JSON của riêng máy này
+  idev-audit merge [--json] TỆP...          gộp các máy (idev audit)
+  idev-audit accept MÃ [LÝ_DO]              chủ chấp nhận điều này 90 ngày; có chỗ mới thì vẫn báo lại
+  idev-audit reopen MÃ                      thôi chấp nhận
+  idev-audit note DỰ_ÁN MẢNG AGENT < LỜI    giữ lời đánh giá của AI, kèm commit lúc đó
+  idev-audit deps THƯ_MỤC                   hỏi kho gói về lỗ hổng đã biết. Gửi tên và phiên bản gói ra ngoài, nên chỉ chạy khi chủ bấm
+
+Chỉ đọc, không sửa gì, không gửi gì đi đâu (trừ `deps`). Tìm thấy khoá thì chỉ nói loại và chỗ, không bao giờ in giá trị.
+Không thấy gì không có nghĩa là an toàn: mỗi lần chạy đều ghi rõ đã kiểm những gì, cái gì không kiểm được.
+"""
+from __future__ import annotations
+
+import fnmatch
+import glob
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HOME = Path.home()
+BASE = Path(os.environ.get("IDEV_HOME") or HOME / ".idev")
+KEPT = BASE / "audit.json"
+DAY = 86400
+HOLD = 90 * DAY
+
+# mã: (mảng, mức, tên khi có chuyện, vì sao đáng lo, làm gì)
+SAY = {
+    "secret": ("security", "high", "Keys are committed to the repository", "Anyone who can read the repository can use them, and they stay in its history after you delete the line.",
+               "Revoke each key where it was issued and make a new one. Then keep the new one in .env or the keychain, and commit the removal."),
+    "secret-web": ("security", "low", "Google API keys are in the code", "Keys for web pages and apps are meant to be public, but without limits anyone can spend your quota with them.",
+                   "In Google Cloud, limit each key to your sites or apps and to the APIs it needs."),
+    "env": ("security", "high", "Files that hold secrets are committed", "They are in the history of every copy of this repository.",
+            "Change the secrets in them, run git rm --cached on the file, and add it to .gitignore."),
+    "env-past": ("security", "medium", "Files that hold secrets were committed before", "They are gone from the current version, but anyone with the repository can still read the old one.",
+                 "Change the secrets that were in them if you have not done so since."),
+    "env-loose": ("security", "medium", "Files that hold secrets are not ignored by git", "One git add -A, yours or an agent's, commits them.", "Add them to .gitignore."),
+    "agent": ("security", "medium", "Agents may run any command here without asking", "A mistake, or an instruction hidden in a web page or a file an agent reads, runs with your full rights.",
+              "Replace the broad rule with the commands this project needs, or use the agent's Auto mode, which checks each command."),
+    "agent-key": ("security", "medium", "A key is written in an agent's configuration", "Every agent and tool that reads the file sees it, and it is easily committed.", "Refer to an environment variable instead: \"${NAME}\"."),
+    "lock": ("security", "medium", "Dependencies are not pinned", "Each install can bring in a version nobody has looked at, including a hijacked one.", "Commit the lockfile the package manager writes."),
+    "gate": ("security", "low", "Checks run without the full sandbox", "A check of this project can reach what the sandbox normally keeps from it.", "Remove the exception from checks.conf if the checks no longer need it."),
+    "reach": ("security", "medium", "Programs answer anyone on the network", "They listen on every address of this host, not only on localhost.",
+              "Bind them to 127.0.0.1. iDev forwards localhost ports to your computer, so you can still open them."),
+    "firewall": ("security", "medium", "The macOS firewall is off", "Any program that opens a port can be reached from the same network.", "Turn it on in System Settings, Network, Firewall. SSH and Screen Sharing stay allowed when they are on in Sharing."),
+    "filevault": ("security", "medium", "The disk is not encrypted", "Whoever takes this Mac or its disk can read every project, key and session on it.",
+                  "Turn on FileVault in System Settings, Privacy & Security. The Mac then waits for a password after every restart, so weigh that against running unattended."),
+    "autologin": ("security", "low", "This Mac signs in by itself", "Anyone who can restart it is in. iDev relies on it to work again after a power cut.", "Keep it only if the room is locked. FileVault turns it off."),
+    "sip": ("security", "high", "A core protection of macOS is off", "Malware can change the system or run unsigned.", "Turn System Integrity Protection and Gatekeeper back on."),
+    "ssh": ("security", "medium", "SSH accepts passwords", "A guessed or reused password is enough to get in. You sign in with keys, so nothing needs this.",
+            "Create /etc/ssh/sshd_config.d/050-keys.conf with PasswordAuthentication no and KbdInteractiveAuthentication no. Keep a session open while you test it."),
+    "updates": ("security", "medium", "Security updates are not installed by themselves", "Known holes stay open until someone remembers.", "Turn on security responses in System Settings, General, Software Update."),
+
+    "nogit": ("operations", "high", "Not under version control", "There is no history to go back to, and agents cannot work on a branch of their own.", "Run git init and commit, then add a private remote."),
+    "noremote": ("operations", "high", "Commits exist on this host only", "If its disk fails, the project and its history are gone.", "Create a private repository and push to it."),
+    "unpushed": ("operations", "medium", "Commits have not been pushed", "They exist on this host only.", "Look through them and push."),
+    "dirty": ("operations", "medium", "Changes have been left uncommitted", "They are in no history, and tasks given to agents start without them.", "Commit what is worth keeping, and discard the rest."),
+    "stuck": ("operations", "medium", "A merge or rebase was left halfway", "Agents and checks see a state nobody intended.", "Finish or abort it."),
+    "notest": ("operations", "medium", "No tests to run", "Nothing but reading tells whether a change by an agent broke something.", "Start with one test for the most important path, and give it to tasks as their check."),
+    "noci": ("operations", "low", "Nothing runs the tests on push", "Tests only help when someone remembers them.", "Add a workflow that runs them, or let iDev run them as the checks of the plan."),
+    "noreadme": ("operations", "low", "No README", "Whoever takes the project over, a person or an agent, has to guess how to run it.", "Write what it is, how to run it and how to test it."),
+    "noguide": ("operations", "low", "No instructions for agents", "Every session finds out the commands and conventions again, which costs time and tokens.", "Add an AGENTS.md or CLAUDE.md with the commands, the layout and what not to touch."),
+    "big": ("operations", "low", "Large files are committed", "Every copy and worktree carries them.", "Move them out of the repository or to Git LFS."),
+    "trees": ("operations", "low", "Leftover worktrees", "They take space, and stale branches confuse agents.", "Drop tasks you are done with. For folders that no longer exist, run git worktree prune."),
+    "backup": ("operations", "high", "This host is not backed up", "Everything that is not pushed goes with the disk: uncommitted work, .env files, databases and the history of every session.",
+               "Connect a disk and turn on Time Machine in System Settings, General."),
+    "disk": ("operations", "medium", "The disk is filling up", "Builds, databases and swap fail when it is full.", "In iDev, open Hosts and choose Free Up Disk."),
+    "sleep": ("operations", "medium", "This Mac goes to sleep on power", "Agents stop and iDev cannot reach it.", "Set sleep to never in System Settings, Energy."),
+    "power": ("operations", "low", "It stays off after a power cut", "Nothing on it runs until someone presses the button.", "Turn on Start up automatically after a power failure in System Settings, Energy."),
+    "panic": ("operations", "high", "This Mac has crashed", "Unsaved work and running agents are lost each time, and results of builds and tests on it are doubtful.", "Repeated crashes are usually hardware. Run Apple Diagnostics: hold the power button at startup, then press Command D."),
+}
+NAMES = {"security": "Security", "operations": "Operations"}
+LEVELS = ("high", "medium", "low")
+UNCHECKED = {
+    "security": ["Known holes in dependencies: asking sends package names out, so it runs only when you choose Check Dependencies", "Keys inside older commits", "Mistakes in the code itself, such as missing permission checks: an AI review looks at those"],
+    "operations": ["Whether a backup or a deployment can be restored", "Services in the cloud"],
+}
+
+
+class Skip(Exception):
+    """Không kiểm được, kèm lý do nói cho chủ."""
+
+
+def run(*a, cwd=None, t: int = 30) -> tuple[int, str]:
+    try:
+        p = subprocess.run([str(x) for x in a], cwd=cwd, capture_output=True, text=True, errors="replace", timeout=t, stdin=subprocess.DEVNULL, env={**os.environ, "LC_ALL": "C", "GIT_OPTIONAL_LOCKS": "0"})
+        return p.returncode, p.stdout
+    except subprocess.TimeoutExpired:
+        raise Skip(f"{Path(str(a[0])).name} took too long")
+    except OSError:
+        return 127, ""
+
+
+def load(f: Path):
+    try:
+        return json.loads(f.read_text())
+    except (OSError, ValueError):
+        return None
+
+
+# ------------------------------------------------------------------ khoá
+
+KEYS = [
+    ("AWS key", r"AKIA[0-9A-Z]{16}"), ("GitHub token", r"gh[pousr]_[A-Za-z0-9]{36}"), ("GitHub token", r"github_pat_[A-Za-z0-9_]{50,}"), ("GitLab token", r"glpat-[A-Za-z0-9_-]{20,}"),
+    ("Anthropic key", r"sk-ant-[A-Za-z0-9_-]{24,}"), ("OpenAI key", r"sk-(proj|svcacct|admin)-[A-Za-z0-9_-]{32,}"), ("OpenAI key", r"sk-[A-Za-z0-9]{48}"), ("Stripe live key", r"[sr]k_live_[0-9a-zA-Z]{20,}"),
+    ("Slack token", r"xox[abprs]-[0-9A-Za-z-]{20,}"), ("Telegram bot token", r"[0-9]{8,10}:AA[A-Za-z0-9_-]{33}"), ("npm token", r"npm_[A-Za-z0-9]{36}"), ("Hugging Face token", r"hf_[A-Za-z0-9]{32,}"),
+    ("Google API key", r"AIza[0-9A-Za-z_-]{35}"), ("private key", r"-----BEGIN ([A-Z]+ )?PRIVATE KEY-----"),
+]
+ANY = "|".join(f"({p})" for _, p in KEYS)
+FAKE = re.compile(r"example|xxxx|your|dummy|fake|sample|placeholder|redacted|abcdef|123456789|\.\.\.", re.I)
+HOLDERS = re.compile(r"(^|/)(\.env(\.[\w-]+)?|\.dev\.vars|id_(rsa|ed25519|ecdsa)|[^/]+\.(pem|p12|pfx|jks|keystore)|[^/]*service[-_]?account[^/]*\.json|credentials\.json|\.netrc|\.npmrc|\.pypirc)$", re.I)
+HARMLESS = re.compile(r"(example|sample|template|\.dist$|\.test$|(^|/)(tests?|fixtures?|node_modules|vendor)/)", re.I)
+
+
+def kind_of(text: str) -> str:
+    """Loại khoá trong một dòng, hoặc rỗng khi chỉ là ví dụ."""
+    for name, p in KEYS:
+        for m in re.finditer(p, text):
+            if name == "private key" or not (FAKE.search(m[0]) or len(set(m[0][8:])) < 10):
+                return name
+    return ""
+
+
+def holds(root: Path, name: str) -> bool:
+    """Tệp có tên hay chứa bí mật thì cũng phải có gì bên trong. .npmrc thường chỉ có cấu hình."""
+    if not HOLDERS.search(name) or HARMLESS.search(name):
+        return False
+    try:
+        t = (root / name).read_text(errors="replace")[:200_000]
+    except OSError:
+        return True
+    if name.lower().endswith((".npmrc", ".pypirc")):
+        return bool(re.search(r"(_authToken|_password|password)\s*=\s*[^\s$]", t))
+    if re.search(r"\.env|\.dev\.vars", name):
+        return bool(re.search(r"^\s*(export\s+)?\w*(KEY|SECRET|TOKEN|PASS|PWD|CREDENTIAL|DATABASE_URL|DSN)\w*\s*=\s*[\"']?[^\s\"'#$<]{6,}", t, re.M | re.I))
+    if name.lower().endswith(".pem"):
+        return "PRIVATE KEY" in t
+    return bool(t.strip())
+
+
+# ------------------------------------------------------------------ một dự án
+
+class Project:
+    def __init__(self, name: str, path: Path):
+        self.name, self.path = name, path
+        code, top = run("git", "rev-parse", "--show-toplevel", cwd=path)
+        self.git = code == 0
+        self.files = run("git", "ls-files", "-z", cwd=path)[1].split("\0")[:-1] if self.git else []
+
+    def out(self, *a, t: int = 30) -> str:
+        return run("git", *a, cwd=self.path, t=t)[1]
+
+    def has(self, *patterns: str) -> bool:
+        return any(fnmatch.fnmatch(f, p) for f in self.files for p in patterns) if self.git else any(glob.glob(str(self.path / p)) for p in patterns)
+
+
+def secret(p: Project):
+    if not p.git:
+        raise Skip("not a git repository")
+    code, got = run("git", "grep", "-nIzE", "-e", ANY, cwd=p.path, t=90)
+    real, web = [], []
+    for l in got.splitlines():
+        part = l.split("\0", 2)
+        if len(part) != 3:
+            continue
+        f, n, text = part
+        k = kind_of(text)
+        if k == "private key":  # chỉ là khoá thật khi có phần thân ngay sau dòng đầu
+            try:
+                body = " ".join((p.path / f).read_text(errors="replace").splitlines()[int(n) - 1:int(n) + 3])
+            except OSError:
+                body = text
+            k = k if re.search(r"KEY-----[\s\\nr\"'+,]*[A-Za-z0-9+/=]{40}", body) else ""
+        if k == "private key" and HARMLESS.search(f):  # chứng chỉ mẫu cho bài thử
+            continue
+        if k:
+            (web if k == "Google API key" else real).append(f"{f}:{n}, {k}" + (" in a test" if re.search(r"(^|/)(tests?|__tests__|fixtures?|spec)/|\.test\.", f) else ""))
+    yield "secret", real
+    yield "secret-web", web
+
+
+def env(p: Project):
+    if not p.git:
+        raise Skip("not a git repository")
+    now = [f for f in p.files if holds(p.path, f)]
+    yield "env", now
+    seen = p.out("log", "--all", "--diff-filter=A", "--name-only", "--format=", "--", "*.env", "*.env.*", "*.dev.vars", "*.pem", "*.p12", "*id_rsa", "*id_ed25519", "*credentials.json", "*service*account*.json", t=60).split("\n")
+    yield "env-past", sorted({f for f in seen if f and HOLDERS.search(f) and not HARMLESS.search(f) and not f.endswith(".pem")} - set(p.files))
+    yield "env-loose", [f for f in p.out("ls-files", "-oz", "--exclude-standard").split("\0")[:-1] if holds(p.path, f)]
+
+
+def wide(f: Path, name: str) -> list[str]:
+    d = load(f)
+    rules = (d or {}).get("permissions") if isinstance(d, dict) else None
+    if not isinstance(rules, dict):
+        return []
+    got = [f"{name}: {r}" for r in rules.get("allow") or [] if isinstance(r, str) and re.fullmatch(r"\*|Bash|Bash\((\*|:\*|(sudo|bash|sh|zsh|eval|ssh)( |:)\*)\)", r)]
+    return got + ([f"{name}: starts in bypassPermissions"] if rules.get("defaultMode") == "bypassPermissions" else [])
+
+
+def literal(f: Path, name: str) -> list[str]:
+    d, got = load(f), []
+
+    def walk(x, at):
+        if isinstance(x, dict):
+            for k, v in x.items():
+                if isinstance(v, str) and re.search(r"key|token|secret|passw|authorization", k, re.I) and "$" not in v and len(v.split()[-1] if v.split() else "") >= 16 and not FAKE.search(v) and "/" not in v[:2]:
+                    got.append(f"{name}: {at}{k}")
+                walk(v, f"{at}{k}.")
+        elif isinstance(x, list):
+            for v in x:
+                if isinstance(v, str) and kind_of(v):
+                    got.append(f"{name}: {at.rstrip('.')}")
+                walk(v, at)
+    walk(d, "")
+    return got
+
+
+def agents(p: Project):
+    yield "agent", [x for n in (".claude/settings.json", ".claude/settings.local.json") for x in wide(p.path / n, n)]
+    yield "agent-key", [x for n in (".mcp.json", ".claude/settings.json", ".claude/settings.local.json", ".gemini/settings.json", ".vscode/mcp.json") for x in literal(p.path / n, n)]
+
+
+def lock(p: Project):
+    bad = []
+    for f in [f for f in p.files if f.endswith("package.json") and "node_modules/" not in f][:60]:
+        d = load(p.path / f)
+        if not isinstance(d, dict) or not (d.get("dependencies") or d.get("devDependencies")):
+            continue
+        at, ok = Path(f).parent, False
+        for up in (at, *at.parents):  # workspace dùng khoá ở thư mục cha
+            ok |= any(str(up / n) in p.files for n in ("package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb", "npm-shrinkwrap.json"))
+        if not ok:
+            bad.append(f)
+    for f in [f for f in p.files if re.search(r"(^|/)requirements[\w-]*\.txt$", f)][:40]:
+        rows = [l for l in (p.path / f).read_text(errors="replace").splitlines() if re.match(r"\s*[A-Za-z]", l)] if (p.path / f).exists() else []
+        loose = [l for l in rows if "==" not in l and "@" not in l]
+        if loose:
+            bad.append(f"{f}, {len(loose)} of {len(rows)} without a version")
+    yield "lock", bad
+
+
+def gate(p: Project):
+    f = BASE / "checks.conf"
+    words = [w for l in (f.read_text().splitlines() if f.exists() else []) if l.split()[:1] == [p.name] for w in l.split()[1:] if not w.strip('"').startswith("risk:")]
+    yield "gate", words
+
+
+def saved(p: Project):
+    if not p.git:
+        yield "nogit", [str(p.path).replace(str(HOME), "~")]
+        return
+    yield "nogit", []
+    now, days = time.time(), lambda t: max(0, int((now - t) / DAY))
+    remote = p.out("remote").split()
+    log = [int(x) for x in p.out("log", "--exclude=refs/heads/idev/*", "--branches", *(["--not", "--remotes"] if remote else []), "--format=%ct").split()]
+    yield "noremote", [f"{len(log):,} commits"] if not remote and log else []
+    if remote:
+        old = days(min(log)) if log else 0
+        yield "unpushed", [f"{len(log):,} {'commit' if len(log) == 1 else 'commits'}, the oldest {old} days old"] if log and old >= 1 else []
+    rows, i, files = p.out("status", "--porcelain", "-z").split("\0")[:-1], 0, []
+    while i < len(rows):
+        files.append(rows[i][3:])
+        i += 2 if rows[i][:1] in "RC" else 1
+    ages = []
+    for f in files:
+        try:
+            ages.append((p.path / f).lstat().st_mtime)
+        except OSError:
+            pass
+    old = days(min(ages)) if ages else 0
+    yield "dirty", [f"{len(files)} {'file' if len(files) == 1 else 'files'}, the oldest change {old} days old"] if files and old >= 3 else []
+    g = Path(p.out("rev-parse", "--path-format=absolute", "--git-dir").strip() or "/nonexistent")
+    yield "stuck", [w for n, w in (("rebase-merge", "a rebase"), ("rebase-apply", "a rebase"), ("MERGE_HEAD", "a merge"), ("CHERRY_PICK_HEAD", "a cherry-pick")) if (g / n).exists()][:1]
+
+
+def tested(p: Project):
+    if not (p.files or not p.git) or not p.has("*.py", "*.js", "*.ts", "*.tsx", "*.swift", "*.go", "*.rs", "*.java", "*.kt", "*.rb", "*.php"):
+        return  # không có mã thì không đòi bài thử
+    scripts = [((load(p.path / f) or {}).get("scripts") or {}).get("test", "") for f in ["package.json"]]
+    make = (p.path / "Makefile").read_text(errors="replace") if (p.path / "Makefile").exists() else ""
+    ok = any(s and "no test specified" not in s for s in scripts) or bool(re.search(r"^test[\w-]*:", make, re.M)) or p.has("*test_*.py", "*_test.py", "*_test.go", "*.test.*", "*.spec.*", "tests/*", "test/*", "*/tests/*", "*/test/*", "*Tests/*.swift", "*Tests.swift")
+    yield "notest", [] if ok else ["no test command and no test files found"]
+    if ok and p.git and "github.com" in p.out("remote", "-v"):
+        yield "noci", [] if p.has(".github/workflows/*") else ["no workflow in .github"]
+
+
+def written(p: Project):
+    yield "noreadme", [] if p.has("README*", "readme*", "Readme*") else ["no README at the top"]
+    yield "noguide", [] if p.has("CLAUDE.md", "AGENTS.md", ".claude/CLAUDE.md", "GEMINI.md") else ["no AGENTS.md or CLAUDE.md"]
+
+
+def weight(p: Project):
+    if not p.git:
+        return
+    big = []
+    for f in p.files:
+        try:
+            n = (p.path / f).lstat().st_size
+        except OSError:
+            continue
+        if n > 50 << 20:
+            big.append((n, f))
+    yield "big", [f"{f}, {n >> 20} MB" for n, f in sorted(big, reverse=True)]
+    gone = [b.split("\n", 1)[0][9:] for b in p.out("worktree", "list", "--porcelain").split("\n\n") if "\nprunable" in b]
+    yield "trees", [f"{len(gone)} {'folder that no longer exists' if len(gone) == 1 else 'folders that no longer exist'}"] if gone else []
+
+
+PROJECT = [("Keys in the code", "security", secret), ("Files with secrets", "security", env), ("What agents may do", "security", agents), ("Pinned dependencies", "security", lock), ("Sandbox of the checks", "security", gate),
+           ("Saved elsewhere", "operations", saved), ("Tests", "operations", tested), ("README and agent instructions", "operations", written), ("Large files and worktrees", "operations", weight)]
+
+# ------------------------------------------------------------------ cả máy
+
+APPLE = ("ControlCe", "rapportd", "ARDAgent", "sharingd", "launchd", "sshd", "identitys", "AirPlayXP")
+
+
+def reach():
+    names, seen = {}, set()
+    for l in run("lsof", "-nP", "-iTCP", "-sTCP:LISTEN", "-Fpcn")[1].splitlines():
+        if l[0] == "p":
+            pid = l[1:]
+        elif l[0] == "c":
+            name = l[1:]
+        elif l[0] == "n" and re.match(r"n(\*|\[::\]|0\.0\.0\.0):", l) and not name.startswith(APPLE):
+            names.setdefault((name, pid), set()).add(int(l.rsplit(":", 1)[1]))
+    got = []
+    for (name, pid), ports in sorted(names.items()):
+        cwd = next((l[1:] for l in run("lsof", "-a", "-p", pid, "-d", "cwd", "-Fn")[1].splitlines() if l[0] == "n"), "")
+        row = f"{name} on port {', '.join(map(str, sorted(ports)))}" + (f", from {cwd.replace(str(HOME), '~')}" if cwd not in ("", "/", str(HOME)) else "")
+        if row not in seen:
+            seen.add(row)
+            got.append(row)
+    yield "reach", got
+
+
+def shields():
+    if sys.platform != "darwin":
+        if shutil.which("ufw"):
+            st = run("ufw", "status")[1]
+            if st:
+                yield "firewall", ["off"] if "inactive" in st.lower() else []
+                return
+        raise Skip("macOS-specific security checks (skipped on Linux/WSL)")
+    yield "firewall", ["off"] if "State = 0" in run("/usr/libexec/ApplicationFirewall/socketfilterfw", "--getglobalstate")[1] else []
+    vault = run("fdesetup", "status")[1]
+    if not vault:
+        raise Skip("fdesetup did not answer")
+    yield "filevault", ["FileVault is off"] if "Off" in vault else []
+    yield "autologin", ["automatic login is on"] if run("defaults", "read", "/Library/Preferences/com.apple.loginwindow", "autoLoginUser")[0] == 0 else []
+    sip, gk = run("csrutil", "status")[1], subprocess.run(["spctl", "--status"], capture_output=True, text=True)
+    yield "sip", (["System Integrity Protection"] if "disabled" in sip else []) + (["Gatekeeper"] if "disabled" in gk.stdout + gk.stderr else [])
+    up = "/Library/Preferences/com.apple.SoftwareUpdate"
+    yield "updates", [n for k, n in (("CriticalUpdateInstall", "security responses"), ("ConfigDataInstall", "malware definitions")) if run("defaults", "read", up, k)[1].strip() == "0"]
+
+
+def ssh():
+    import socket as _sock
+    try:
+        with _sock.create_connection(("127.0.0.1", 22), timeout=1):
+            pass
+    except OSError:
+        yield "ssh", []
+        return
+    said = {}
+    for f in sorted(glob.glob("/etc/ssh/sshd_config.d/*")) + ["/etc/ssh/sshd_config"]:  # dòng đầu tiên gặp là dòng có hiệu lực
+        try:
+            text = Path(f).read_text()
+        except OSError:
+            raise Skip(f"cannot read {f}")
+        for l in text.splitlines():
+            w = l.split()
+            if len(w) >= 2 and not l.lstrip().startswith("#"):
+                said.setdefault(w[0].lower(), w[1].lower())
+    yield "ssh", [n for n in ("PasswordAuthentication", "KbdInteractiveAuthentication") if said.get(n.lower(), "yes") != "no"]
+
+
+def own_agents():
+    yield "agent", wide(HOME / ".claude/settings.json", "~/.claude/settings.json")
+
+
+def safety():
+    if sys.platform == "darwin":
+        code, said = run("tmutil", "destinationinfo")
+        yield "backup", ["Time Machine has no disk"] if "Name" not in said and "ID" not in said else []
+    s = os.statvfs("/System/Volumes/Data" if Path("/System/Volumes/Data").exists() else "/")
+    free, whole = s.f_bavail * s.f_frsize, s.f_blocks * s.f_frsize
+    yield "disk", [f"{free / 1e9:.0f} GB of {whole / 1e9:.0f} GB free"] if free / whole < 0.15 else []
+
+
+def power():
+    if sys.platform != "darwin":
+        raise Skip("macOS power check (skipped on Linux/WSL)")
+    ac = run("pmset", "-g", "custom")[1].partition("AC Power:")[2]
+    val = lambda k: (re.search(rf"^\s*{k}\s+(\d+)", ac, re.M) or [0, ""])[1]
+    mobile = "Battery" in run("pmset", "-g", "batt")[1] and "InternalBattery" in run("pmset", "-g", "batt")[1]
+    if not mobile:
+        yield "sleep", [f"after {val('sleep')} minutes"] if val("sleep") not in ("0", "") else []
+        yield "power", ["automatic restart is off"] if val("autorestart") == "0" else []
+
+
+def crashes():
+    if sys.platform != "darwin":
+        raise Skip("macOS panic logs (skipped on Linux/WSL)")
+    got = []
+    for f in glob.glob("/Library/Logs/DiagnosticReports/*.panic") + glob.glob("/Library/Logs/DiagnosticReports/Retired/*.panic"):
+        t = os.path.getmtime(f)
+        if time.time() - t < 30 * DAY:
+            got.append(t)
+    yield "panic", [f"{len(got)} {'time' if len(got) == 1 else 'times'} in 30 days, last on {time.strftime('%-d %b, %H:%M', time.localtime(max(got)))}"] if got else []
+
+
+MAC = [("Programs open to the network", "security", reach), ("Firewall, encryption and updates", "security", shields), ("SSH", "security", ssh), ("What agents may do anywhere", "security", own_agents),
+       ("Backup and disk space", "operations", safety), ("Sleep and power", "operations", power), ("Crashes", "operations", crashes)]
+
+# ------------------------------------------------------------------ kết quả
+
+
+def kept() -> dict:
+    return {"seen": {}, "accepted": {}, "reviews": {}, **(load(KEPT) or {})}
+
+
+def keep(d: dict):
+    BASE.mkdir(exist_ok=True)
+    tmp = KEPT.with_name("audit.json.tmp")
+    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1))
+    os.chmod(tmp, 0o600)
+    tmp.replace(KEPT)
+
+
+def print_of(where: list[str]) -> list[str]:
+    """Dấu của từng chỗ, bỏ số dòng và số đếm: thêm vài dòng trên đầu tệp không biến chỗ cũ thành chỗ mới."""
+    return sorted({hashlib.sha256(re.sub(r"\d[\d,.]*", "#", w).encode()).hexdigest()[:10] for w in where})
+
+
+def projects(host: str) -> list[tuple[str, Path]]:
+    f = BASE / "projects.conf"
+    rows = [l.split(None, 2) for l in f.read_text().splitlines() if not l.startswith("#")] if f.exists() else []
+    return [(r[0], Path(r[2].strip())) for r in rows if len(r) == 3 and r[1] == host]
+
+
+def report(host: str, only: str = "") -> dict:
+    began, book, items, checked, skipped = time.time(), kept(), [], [], []
+    live = set()
+
+    def do(scope: str, name: str, area: str, f, *a):
+        try:
+            found = list(f(*a) or [])
+        except (Skip, OSError, ValueError, re.error) as e:
+            skipped.append({"scope": scope, "area": area, "name": name, "why": str(e)[:200]})
+            return
+        bad = [(c, w) for c, w in found if w]
+        if found:
+            checked.append({"scope": scope, "area": area, "name": name, "ok": not bad})
+        for code, where in bad:
+            area_, level, *_ = SAY[code]
+            key, now = f"{scope}|{code}", time.time()
+            live.add(key)
+            since = book["seen"].setdefault(key, now)
+            a = book["accepted"].get(key)
+            fine = bool(a and a["until"] > now and set(print_of(where)) <= set(a["where"]))
+            if code == "panic" and int(where[0].split()[0]) == 1:
+                level = "medium"
+            if code == "disk" and float(where[0].split()[0]) < 0.07 * float(where[0].split()[3]):
+                level = "high"
+            items.append({"key": key, "code": code, "scope": scope, "area": area_, "level": level, "where": where[:12], "n": len(where), "since": since, **({"accepted": {k: a[k] for k in ("why", "at", "until")}} if fine else {})})
+
+    got, seen_all = [], []
+    for name, path in projects(host):
+        seen_all.append(name)
+        if only and name != only:
+            continue
+        if not path.is_dir():
+            skipped.append({"scope": name, "area": "operations", "name": "Everything", "why": "its folder is not there"})
+            continue
+        p = Project(name, path)
+        got.append(name)
+        for title, area, f in PROJECT:
+            do(name, title, area, f, p)
+        for area in NAMES:
+            r = book["reviews"].get(f"{name}|{area}")
+            if r:
+                n = p.out("rev-list", "--count", f"{r['commit']}..HEAD").strip() if r.get("commit") else ""
+                r["behind"] = int(n) if n.isdigit() else None
+    if not only:
+        for title, area, f in MAC:
+            do("", title, area, f)
+    done = {x for x in book["seen"] if (not only or x.split("|")[0] == only) and x not in live and x.split("|")[0] in ["", *seen_all]}
+    for k in done:  # hết chuyện thì quên ngày bắt đầu, để lần sau lại tính từ đầu
+        del book["seen"][k]
+    keep({**book, "reviews": {k: {x: y for x, y in r.items() if x != "behind"} for k, r in book["reviews"].items()}})
+    return {"host": host, "at": time.time(), "took": round(time.time() - began, 1), "projects": got, "items": items, "checked": checked, "skipped": skipped, "reviews": {k: r for k, r in book["reviews"].items() if not only or k.startswith(only + "|")}}
+
+
+def merge(got: list[dict], off: list[str]) -> dict:
+    o = {"at": min((g["at"] for g in got), default=time.time()), "hosts": [{"name": g["host"], "projects": g["projects"]} for g in got], "off": off, "items": [], "checked": [], "skipped": [], "reviews": [], "unchecked": UNCHECKED,
+         "about": {c: {"area": a, "title": t, "why": w, "fix": f} for c, (a, _, t, w, f) in SAY.items()}}
+    for g in got:
+        for k in ("items", "checked", "skipped"):
+            o[k] += [{**x, "host": g["host"]} for x in g[k]]
+        o["reviews"] += [{**r, "host": g["host"], "scope": k.split("|")[0], "area": k.split("|")[1]} for k, r in g["reviews"].items()]
+    o["items"].sort(key=lambda x: (LEVELS.index(x["level"]), list(SAY).index(x["code"]), x["host"], x["scope"]))
+    return o
+
+
+def as_text(o: dict) -> str:
+    out = []
+    for area, name in NAMES.items():
+        mine = [i for i in o["items"] if i["area"] == area and "accepted" not in i]
+        out += [f"{name}: " + (", ".join(f"{n} {l}" for l in LEVELS if (n := sum(i["level"] == l for i in mine))) or "nothing found")]
+        for code in dict.fromkeys(i["code"] for i in mine):
+            same = [i for i in mine if i["code"] == code]
+            out += ["", f"  [{same[0]['level']}] {SAY[code][2]}"] + [f"    {i['scope'] or i['host']}{' (' + i['host'] + ')' if i['scope'] else ''}: {'; '.join(i['where'][:3])}{f' and {i[chr(110)] - 3} more' if i['n'] > 3 else ''}" for i in same] + [f"    Fix: {SAY[code][4]}"]
+        ok = sum(c["ok"] for c in o["checked"] if c["area"] == area)
+        fine = sum(i["area"] == area and "accepted" in i for i in o["items"])
+        out += ["", f"  {ok} checks found nothing" + (f", {fine} accepted by you" if fine else "") + ". Not checked: " + "; ".join(u.split(":")[0].lower() for u in UNCHECKED[area]) + ".", ""]
+    out += [f"Could not check {s['name'].lower()} of {s['scope'] or s['host']}: {s['why']}" for s in o["skipped"]]
+    return "\n".join(out + ([f"Not reached: {', '.join(o['off'])}"] if o["off"] else [])).rstrip()
+
+
+def deps(path: Path) -> str:
+    """Hỏi npm và PyPI. Gói nào có lỗ hổng đã công bố, nặng tới đâu, bản nào sửa."""
+    out = []
+    p = Project(path.name, path)
+    for f in [f for f in p.files if f.endswith("package-lock.json") and "node_modules/" not in f][:20]:
+        at = (path / f).parent
+        d = json.loads(run("npm", "audit", "--json", "--package-lock-only", cwd=at, t=120)[1] or "{}")
+        bad = d.get("vulnerabilities") or {}
+        out.append(f"## {f}\n")
+        if "vulnerabilities" not in d:
+            out.append(f"npm audit did not answer: {str((d.get('error') or {}).get('summary') or d.get('message') or 'no reason given')[:300]}\n")
+        elif not bad:
+            out.append("No published vulnerability.\n")
+        for n, v in sorted(bad.items(), key=lambda x: ("critical", "high", "moderate", "low", "info").index(x[1].get("severity", "info"))):
+            why = next((x["title"] for x in v.get("via") or [] if isinstance(x, dict) and x.get("title")), "through " + ", ".join(x for x in v.get("via") or [] if isinstance(x, str)))
+            fix = v.get("fixAvailable")
+            out.append(f"- **{v.get('severity')}** {n} {v.get('range', '')}: {why}. " + ("npm audit fix updates it." if fix is True else f"Fixed by {fix['name']} {fix['version']}, a major change." if isinstance(fix, dict) else "No fixed version yet."))
+        out.append("")
+    if any(f.endswith(("requirements.txt", "uv.lock", "poetry.lock")) for f in p.files):
+        for f in [f for f in p.files if f.endswith("requirements.txt")][:10]:
+            code, said = run("pip-audit", "-r", path / f, "--progress-spinner", "off", "--format", "markdown", t=180)
+            out += [f"## {f}\n", said.strip() if code in (0, 1) and said.strip() else "No published vulnerability." if code == 0 else "Not checked: pip-audit is not installed on this host, or could not resolve the file.", ""]
+    others = sorted({Path(f).name for f in p.files if Path(f).name in ("pnpm-lock.yaml", "yarn.lock", "bun.lock", "uv.lock", "poetry.lock", "Cargo.lock", "go.sum", "Package.resolved", "Podfile.lock")})
+    if others:
+        out.append("Not checked: " + ", ".join(others) + ".")
+    return "\n".join(out).strip() or "This project has no lockfile that can be checked."
+
+
+def main():
+    a = [x for x in sys.argv[1:] if x != "--json"]
+    if len(a) in (2, 3) and a[0] == "report":
+        print(json.dumps(report(a[1], a[2] if len(a) == 3 else ""), ensure_ascii=False, separators=(",", ":")))
+    elif len(a) >= 2 and a[0] == "merge":
+        got, off = [], []
+        for f in a[1:]:
+            d = load(Path(f))
+            got.append(d) if d else off.append(Path(f).name)
+        o = merge(got, off)
+        print(json.dumps(o, ensure_ascii=False, separators=(",", ":")) if "--json" in sys.argv else as_text(o))
+    elif len(a) in (2, 3) and a[0] in ("accept", "reopen"):
+        scope, _, code = a[1].partition("|")
+        if code not in SAY:
+            sys.exit("idev-audit: no such finding")
+        d = kept()
+        if a[0] == "reopen":
+            d["accepted"].pop(a[1], None)
+        else:
+            host = next((r[1] for r in (l.split(None, 2) for l in (BASE / "projects.conf").read_text().splitlines() if not l.startswith("#")) if len(r) == 3 and r[0] == scope), "") if scope else ""
+            fresh = []  # dấu của mọi chỗ, không chỉ 12 chỗ đầu mà giao diện thấy
+            for title, area, f in (PROJECT if scope else MAC):
+                try:
+                    fresh += [w for c, w in (f(Project(scope, dict(projects(host))[scope])) if scope else f()) or [] if c == code]
+                except (Skip, OSError, KeyError):
+                    pass
+            where = next((w for w in fresh if w), None)
+            if not where:
+                sys.exit("idev-audit: this is no longer found here")
+            d["accepted"][a[1]] = {"why": " ".join((a[2] if len(a) == 3 else "").split())[:300], "at": time.time(), "until": time.time() + HOLD, "where": print_of(where)}
+        keep(d)
+    elif len(a) == 4 and a[0] == "note" and a[2] in NAMES:
+        d, text = kept(), sys.stdin.read().strip()
+        path = next((p for h in {l.split()[1] for l in (BASE / "projects.conf").read_text().splitlines() if l.strip() and not l.startswith("#")} for n, p in projects(h) if n == a[1] and p.is_dir()), None)
+        if not text or not path:
+            sys.exit("idev-audit: nothing to keep")
+        d["reviews"][f"{a[1]}|{a[2]}"] = {"at": time.time(), "agent": a[3], "commit": run("git", "rev-parse", "HEAD", cwd=path)[1].strip(), "text": text[:60_000]}
+        keep(d)
+    elif len(a) == 2 and a[0] == "deps":
+        print(deps(Path(a[1]).resolve()))
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main()

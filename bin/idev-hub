@@ -1,0 +1,1691 @@
+#!/usr/bin/env python3
+"""Giữ các session chat của Claude Code và Antigravity trên máy có dự án.
+
+  idev-hub bridge   nối stdin/stdout với hub, tự bật hub nếu chưa chạy (iDev gọi qua `idev hub`)
+  idev-hub serve    chạy hub; launchd gọi, trong phiên desktop để có keychain
+  idev-hub ask      gửi một yêu cầu JSON từ stdin, in câu trả lời (dùng bởi `idev project`)
+  idev-hub tell X   nhờ máy đang ngồi mở X (dùng bởi ~/.idev/shim/open)
+
+Hai agent đều nói Agent Client Protocol (ACP) qua stdio, nên ở đây chỉ có một đường xử lý. Session sống trong hub,
+giao diện nối vào hay rời đi không ảnh hưởng tới lượt đang chạy. Giao thức với giao diện: mỗi dòng một JSON.
+"""
+from __future__ import annotations
+
+import asyncio
+import fcntl
+import hashlib
+import json
+import os
+import plistlib
+import pty
+import re
+import secrets
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import threading
+import time
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+_files = SourceFileLoader("idev_files", str(Path(__file__).resolve().with_name("idev_files.py")))
+files = module_from_spec(spec_from_loader("idev_files", _files))
+_files.exec_module(files)
+_from = SourceFileLoader("idev_usage", str(Path(__file__).resolve().with_name("idev-usage")))
+usage = module_from_spec(spec_from_loader("idev_usage", _from))
+_from.exec_module(usage)
+
+HOME = Path.home()
+BASE = Path(os.environ.get("IDEV_HOME") or HOME / ".idev")
+SOCK, CHATS, LABEL = BASE / "hub.sock", BASE / "chats", "vn.idev.hub"
+AUTOCOMPACT_FILE = BASE / "autocompact.json"
+DEFAULT_CTX_SIZE = {"claude": 200_000, "agy": 1_000_000, "codex": 200_000}
+
+
+def _clamp_threshold(v) -> int:
+    try:
+        n = int(round(float(v)))
+    except Exception:
+        n = 85
+    return max(50, min(95, n))
+
+
+def read_autocompact() -> dict:
+    """Đọc cấu hình AutoCompact cấp máy (~/.idev/autocompact.json), đối chiếu thêm ~/.claude/settings.json nếu chưa ghi."""
+    enabled, threshold = True, 85
+    claude_synced = False
+    if not os.environ.get("IDEV_HOME"):
+        cs = HOME / ".claude/settings.json"
+        if cs.exists():
+            try:
+                cd = json.loads(cs.read_text())
+                if isinstance(cd.get("autoCompactEnabled"), bool):
+                    enabled = cd["autoCompactEnabled"]
+                    claude_synced = True
+                pct = (cd.get("env") or {}).get("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE")
+                if pct is not None:
+                    threshold = _clamp_threshold(pct)
+                    claude_synced = True
+            except Exception:
+                pass
+    if AUTOCOMPACT_FILE.exists():
+        try:
+            d = json.loads(AUTOCOMPACT_FILE.read_text())
+            if isinstance(d.get("enabled"), bool):
+                enabled = d["enabled"]
+            if d.get("threshold") is not None:
+                threshold = _clamp_threshold(d["threshold"])
+        except Exception:
+            pass
+    return {"enabled": enabled, "threshold": threshold, "claudeSynced": claude_synced or (not os.environ.get("IDEV_HOME") and (HOME / ".claude").is_dir())}
+
+
+def write_autocompact(enabled: bool, threshold: int) -> dict:
+    """Lưu cấu hình AutoCompact cho máy và đồng bộ với ~/.claude/settings.json nếu có."""
+    threshold = _clamp_threshold(threshold)
+    enabled = bool(enabled)
+    BASE.mkdir(parents=True, exist_ok=True)
+    tmp = AUTOCOMPACT_FILE.with_name(AUTOCOMPACT_FILE.name + ".tmp")
+    tmp.write_text(json.dumps({"enabled": enabled, "threshold": threshold}, ensure_ascii=False))
+    tmp.replace(AUTOCOMPACT_FILE)
+    claude_synced = False
+    if not os.environ.get("IDEV_HOME") and (HOME / ".claude").is_dir():
+        cs = HOME / ".claude/settings.json"
+        try:
+            cd = json.loads(cs.read_text()) if cs.exists() else {}
+            if isinstance(cd, dict):
+                cd["autoCompactEnabled"] = enabled
+                env = dict(cd.get("env") or {}) if isinstance(cd.get("env"), dict) else {}
+                if enabled:
+                    env["CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"] = str(threshold)
+                else:
+                    env.pop("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE", None)
+                if env:
+                    cd["env"] = env
+                elif "env" in cd:
+                    del cd["env"]
+                ctmp = cs.with_name(cs.name + ".tmp")
+                ctmp.write_text(json.dumps(cd, indent=2, ensure_ascii=False) + "\n")
+                ctmp.replace(cs)
+                claude_synced = True
+        except Exception:
+            pass
+    return {"enabled": enabled, "threshold": threshold, "claudeSynced": claude_synced}
+
+
+def _est_tokens(s) -> int:
+    if not s:
+        return 0
+    if not isinstance(s, str):
+        s = json.dumps(s, ensure_ascii=False)
+    return (len(s) + 3) // 4
+
+
+def version() -> str:
+    return hashlib.sha256(Path(__file__).resolve().read_bytes() + Path(_from.path).read_bytes() + Path(_files.path).read_bytes()).hexdigest()[:12]
+
+
+VERSION = version()
+PATHS = [str(BASE / "shim"), str(HOME / ".local/bin"), str(HOME / ".gemini/bin"), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
+LINE_MAX = 64 << 20
+OUT_MAX, DIFF_MAX = 8000, 60000
+IDLE_S = 30 * 60
+# Máy càng thiếu bộ nhớ thì session không dùng càng được đóng sớm. Đóng rồi thì tin nhắn sau tự mở lại, đủ ngữ cảnh.
+IDLE = {"ok": IDLE_S, "tight": 10 * 60, "heavy": 2 * 60}
+CUT = "This turn was cut off when the host or iDev restarted."
+COLORS = ("red", "orange", "yellow", "green", "blue", "purple", "gray")
+HEAVY_MB = 20  # MB mỗi giây ra vào swap, liên tục, thì máy chậm thấy rõ
+
+
+AGENT_NAMES = {"claude": "Claude Code", "agy": "Antigravity", "codex": "Codex"}
+
+
+def has_codex() -> bool:
+    return bool(shutil.which("codex-acp") or (BASE / "acp/node_modules/.bin/codex-acp").exists() or shutil.which("codex"))
+
+
+def installed_agents() -> list[dict]:
+    got = []
+    for aid, name in AGENT_NAMES.items():
+        if aid == "codex":
+            ready = has_codex()
+        elif aid == "agy":
+            ready = bool(os.environ.get("IDEV_FAKE_ACP") or shutil.which("agy"))
+        else:
+            ready = bool(os.environ.get("IDEV_FAKE_ACP") or (BASE / "acp/node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js").exists())
+        got.append({"id": aid, "name": name, "ready": ready})
+    return got
+
+
+def command(agent: str) -> list[str]:
+    if os.environ.get("IDEV_FAKE_ACP"):  # chỉ dùng khi thử
+        return [sys.executable, os.environ["IDEV_FAKE_ACP"], agent]
+    # Nhường CPU cho dịch vụ chạy sẵn trên máy: build do agent gọi thừa hưởng mức ưu tiên này.
+    low = ["/usr/bin/nice", "-n", "5"]
+    if agent == "agy":
+        return [*low, shutil.which("agy") or "agy", "acp"]
+    if agent == "codex":
+        local_bin = BASE / "acp/node_modules/.bin/codex-acp"
+        if local_bin.exists():
+            return [*low, str(local_bin)]
+        if shutil.which("codex-acp"):
+            return [*low, shutil.which("codex-acp")]
+        return [*low, shutil.which("codex") or "codex", "acp"]
+    return [*low, shutil.which("node") or "node", str(BASE / "acp/node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js")]
+
+
+def clip(s, most: int) -> str:
+    s = s if isinstance(s, str) else json.dumps(s, ensure_ascii=False)
+    return s if len(s) <= most else s[:most] + f"\n… ({len(s) - most} more characters)"
+
+
+SERVERS = re.compile(r"(?:^|[/\s])(wrangler|vite|next|astro|nuxt|remix|webpack|storybook|expo|metro|gatsby|parcel|uvicorn|gunicorn|hypercorn|flask|streamlit|gradio|jupyter|rails|puma|hugo|jekyll|caddy|http\.server|http-server|live-server)(?=[\s/.]|$)")
+
+
+def blocks(text: str, images: list) -> list[dict]:
+    return ([{"type": "text", "text": text}] if text else []) + [{"type": "image", "data": i["data"], "mimeType": i["type"]} for i in images]
+
+
+class Failed(Exception):
+    def __init__(self, text: str, auth: bool = False, lost: bool = False):
+        super().__init__(text)
+        self.lost = lost  # agent chết giữa chừng, không phải nó từ chối
+        self.auth = auth or bool(re.search(r"authenticat|not (logged|signed) in|oauth", text, re.I))
+
+
+# ------------------------------------------------------------------ agent: một tiến trình ACP, nhiều session
+
+class Agent:
+    def __init__(self, hub: "Hub", name: str):
+        self.hub, self.name = hub, name
+        self.proc, self.waiting, self.n, self.caps, self.steers, self.used = None, {}, 0, {}, False, time.time()
+        self.lock = asyncio.Lock()
+
+    async def ready(self):
+        async with self.lock:
+            self.used = time.time()
+            if self.proc and self.proc.returncode is None:
+                return
+            log = open(BASE / f"hub-{self.name}.log", "ab")
+            try:
+                self.proc = await asyncio.create_subprocess_exec(*command(self.name), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log,
+                                                                 limit=LINE_MAX, cwd=str(HOME), start_new_session=True)
+            except OSError as e:
+                raise Failed(f"cannot start {self.name}: {e.strerror}. Run: idev deploy")
+            finally:
+                log.close()
+            asyncio.ensure_future(self.read(self.proc))
+            try:
+                got = await asyncio.wait_for(self.call("initialize", {
+                    "protocolVersion": 1, "clientInfo": {"name": "idev", "version": VERSION},
+                    "clientCapabilities": {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False}}), 60)
+            except asyncio.TimeoutError:
+                self.kill()
+                raise Failed(f"{self.name} did not answer within 60 s")
+            self.caps = got.get("agentCapabilities") or {}
+            self.steers = bool(((got.get("_meta") or {}).get("steering") or {}).get("supported"))
+
+    def put(self, msg: dict):
+        if not self.proc or self.proc.returncode is not None:
+            raise Failed(f"{self.name} is not running")
+        self.proc.stdin.write((json.dumps({"jsonrpc": "2.0", **msg}, ensure_ascii=False) + "\n").encode())
+
+    async def call(self, method: str, params: dict):
+        self.n += 1
+        n, self.used = self.n, time.time()
+        f = self.waiting[n] = asyncio.get_running_loop().create_future()
+        try:
+            self.put({"id": n, "method": method, "params": params})
+            return await f
+        finally:
+            self.waiting.pop(n, None)
+
+    async def read(self, proc):
+        while True:
+            try:
+                line = await proc.stdout.readline()
+            except ValueError:
+                continue  # dòng dài quá mức, bỏ
+            if not line:
+                break
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            if self.proc is not proc:
+                continue  # tiến trình đã bị bỏ, đang tắt
+            try:
+                self.take(d)
+            except Exception as e:  # một tin lạ không được làm chết cả hub
+                print(f"{self.name}: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
+        await proc.wait()
+        if self.proc is proc:
+            self.over(f"{self.name} stopped unexpectedly (exit {proc.returncode})")
+
+    def over(self, why: str):
+        self.proc = None
+        for f in list(self.waiting.values()):
+            if not f.done():
+                f.set_exception(Failed(why, lost=True))
+        for c in self.hub.chats.values():
+            if c.r["agent"] == self.name:
+                c.live, c.asks = False, []
+
+    def take(self, d: dict):
+        if "method" not in d:
+            f = self.waiting.get(d.get("id"))
+            if f and not f.done():
+                e = d.get("error")
+                more = (e.get("data") or {}) if e else {}
+                more = more.get("details") or more.get("message") if isinstance(more, dict) else more
+                f.set_exception(Failed(clip(f"{e.get('message')}{': ' + str(more) if more else ''}", 600), e.get("code") == -32000)) if e else f.set_result(d.get("result") or {})
+            return
+        p = d.get("params") or {}
+        chat = self.hub.by_session.get((self.name, p.get("sessionId")))
+        if d["method"] == "session/update" and chat:
+            chat.update(p.get("update") or {})
+        elif d["method"] == "session/request_permission" and chat:
+            chat.ask(d["id"], p)
+        elif "id" in d:
+            self.put({"id": d["id"], "error": {"code": -32601, "message": "not supported by iDev"}})
+
+    def kill(self):
+        proc = self.proc
+        if proc and proc.returncode is None:
+            # Tắt hẳn mất vài giây. Bỏ nó ngay từ đây, để tin gửi tới trong lúc đó khởi động tiến trình mới.
+            self.over(f"{self.name} was stopped")
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)
+            except (ProcessLookupError, PermissionError):
+                pass
+
+
+# ------------------------------------------------------------------ một session
+
+class Chat:
+    def __init__(self, hub: "Hub", r: dict, events: list | None = None):
+        self.hub, self.r = hub, r
+        self.events = events if events is not None else []
+        self.state, self.live, self.asks = "idle", False, []
+        # Tin xếp hàng nằm cùng session trên đĩa: hub khởi động lại thì tin còn đó, chờ chủ gửi.
+        self.queue = [{**q, "hold": None} for q in r.get("queue") or []]
+        self.paused = bool(self.queue)
+        self.options, self.commands, self.usage = r.get("options") or [], [], r.get("usage") or {}
+        self.tools = {e["id"]: i for i, e in enumerate(self.events) if e["t"] == "tool"}
+        self.lock, self.loading, self.turning, self.touched = asyncio.Lock(), False, False, time.time()
+        if r.get("cut"):  # máy hay hub tắt giữa lượt: nói rõ, và để chủ bấm Resume
+            self.settle()
+            if not self.events or not (self.events[-1].get("text") or "").startswith("This turn was cut off"):  # cả lời cũ
+                self.events.append({"t": "note", "text": CUT})
+
+    @property
+    def agent(self) -> Agent:
+        return self.hub.agents[self.r["agent"]]
+
+    @property
+    def cut(self) -> bool:
+        """Lượt cuối bị đứt chứ không phải xong. `r["cut"]` được ghi từ lúc lượt bắt đầu, nên mất điện cũng còn."""
+        return self.state == "idle" and bool(self.r.get("cut"))
+
+    def brief(self) -> dict:
+        return {**{k: self.r.get(k) for k in ("id", "agent", "project", "path", "title", "created", "updated", "star", "hybrid")}, "project": self.hub.names().get(self.r["path"], self.r["project"]), "state": self.state, "live": self.live, "cut": self.cut}
+
+    def full(self) -> dict:
+        return {"chat": self.brief(), "events": self.events, "options": self.options, "commands": self.commands, "usage": self.usage,
+                "asks": [a["show"] for a in self.asks], "queue": self.waiting(), "steer": self.agent.steers, "cut": self.cut,
+                "hybrid": bool(self.r.get("hybrid")), "agents": installed_agents(), "autocompact": self.autocompact_config()}
+
+    def autocompact_config(self) -> dict:
+        host_cfg = read_autocompact()
+        ov = self.r.get("autocompact")
+        if isinstance(ov, dict) and isinstance(ov.get("enabled"), bool):
+            return {"enabled": ov["enabled"], "threshold": _clamp_threshold(ov.get("threshold", host_cfg["threshold"])),
+                    "scope": "session", "claudeSynced": False, "host": host_cfg}
+        return {"enabled": host_cfg["enabled"], "threshold": host_cfg["threshold"],
+                "scope": "host", "claudeSynced": host_cfg["claudeSynced"], "host": host_cfg}
+
+    def context_stats(self) -> dict:
+        """Thống kê chi tiết ngữ cảnh phiên chat (tương tự /context của Claude Code)."""
+        ac = self.autocompact_config()
+        agent = self.r.get("agent") or "claude"
+        model_opt = next((o for o in self.options if o.get("id") == "model"), None)
+        model_val = model_opt.get("currentValue", "") if model_opt else ""
+        model_name = model_val
+        if model_opt:
+            flat = [x for g in (model_opt.get("options") or []) for x in (g.get("options") or [g])]
+            hit = next((x for x in flat if x.get("value") == model_val), None)
+            if hit and hit.get("name"):
+                model_name = hit["name"]
+
+        # 1. Tệp chỉ dẫn / bộ nhớ (CLAUDE.md, AGENTS.md, .claude/rules/*.md...)
+        proj = Path(self.r.get("path") or "")
+        mem_candidates = []
+        if proj.is_dir():
+            for rel in ("CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", ".claude/CLAUDE.md"):
+                mem_candidates.append((rel, proj / rel))
+            rules_dir = proj / ".claude/rules"
+            if rules_dir.is_dir():
+                for rf in sorted(rules_dir.glob("*.md"))[:12]:
+                    mem_candidates.append((f".claude/rules/{rf.name}", rf))
+        for label, fp in (("~/.claude/CLAUDE.md", HOME / ".claude/CLAUDE.md"), ("~/.idev/AGENTS.md", HOME / ".idev/AGENTS.md")):
+            mem_candidates.append((label, fp))
+        seen_paths, mem_files, mem_tok = set(), [], 0
+        for label, fp in mem_candidates:
+            try:
+                rp = fp.resolve()
+                if rp in seen_paths or not fp.is_file():
+                    continue
+                seen_paths.add(rp)
+                sz = fp.stat().st_size
+                if sz > 512_000:
+                    sz = 512_000
+                t = (sz + 3) // 4
+                if t > 0:
+                    mem_files.append({"name": label, "tokens": t})
+                    mem_tok += t
+            except Exception:
+                continue
+
+        # 2. Sự kiện hội thoại kể từ lần compact gần nhất
+        compactions = sum(1 for e in self.events if e.get("t") == "note" and "compacted" in (e.get("text") or "").lower())
+        last_compact = -1
+        for idx, e in enumerate(self.events):
+            if e.get("t") == "note" and "compacted" in (e.get("text") or "").lower():
+                last_compact = idx
+        active = self.events[last_compact + 1:] if last_compact >= 0 else self.events
+        user_tok = say_tok = think_tok = tool_tok = 0
+        turns = tool_calls = 0
+        for e in active:
+            et = e.get("t")
+            if et == "user":
+                turns += 1
+                user_tok += _est_tokens(e.get("text")) + (e.get("images") or 0) * 1200
+            elif et == "say":
+                say_tok += _est_tokens(e.get("text"))
+            elif et == "think":
+                think_tok += _est_tokens(e.get("text"))
+            elif et == "tool":
+                tool_calls += 1
+                tool_tok += _est_tokens(e.get("input")) + _est_tokens(e.get("out"))
+                for d in e.get("diffs") or []:
+                    tool_tok += _est_tokens(d.get("old")) + _est_tokens(d.get("new"))
+            elif et == "plan":
+                say_tok += _est_tokens(e.get("entries"))
+        msg_tok = user_tok + say_tok
+
+        # 3. Đối chiếu với số đo thực từ ACP (nếu đã có)
+        raw_used = int(self.usage.get("used") or 0)
+        raw_size = int(self.usage.get("size") or 0)
+        exact = raw_size > 0 and raw_used > 0
+        size = raw_size or DEFAULT_CTX_SIZE.get(agent, 200_000)
+        if exact:
+            used = raw_used
+            est_sum = mem_tok + msg_tok + tool_tok + think_tok
+            if est_sum <= used:
+                sys_tok = used - est_sum
+            else:
+                sys_tok = min(int(used * 0.12), 4000)
+                rem = max(0, used - sys_tok)
+                scale = rem / max(est_sum, 1)
+                mem_tok = int(round(mem_tok * scale))
+                msg_tok = int(round(msg_tok * scale))
+                tool_tok = int(round(tool_tok * scale))
+                think_tok = max(0, rem - mem_tok - msg_tok - tool_tok)
+        else:
+            sys_tok = 0
+            used = mem_tok + msg_tok + tool_tok + think_tok
+
+        buffer_tok = int(round(size * (100 - ac["threshold"]) / 100)) if ac["enabled"] else 0
+        free_tok = max(0, size - used - buffer_tok)
+        pct = round(100.0 * used / size, 1) if size else 0.0
+
+        categories = [
+            {"id": "system", "label": "System & tools", "tokens": sys_tok, "color": "system"},
+            {"id": "memory", "label": "Memory & rules", "tokens": mem_tok, "color": "memory", "detail": f"{len(mem_files)} file{'s' * (len(mem_files) != 1)}" if mem_files else ""},
+            {"id": "messages", "label": "Messages", "tokens": msg_tok, "color": "messages", "detail": f"{turns} turn{'s' * (turns != 1)}" if turns else ""},
+            {"id": "tools", "label": "Tool calls & outputs", "tokens": tool_tok, "color": "tools", "detail": f"{tool_calls} call{'s' * (tool_calls != 1)}" if tool_calls else ""},
+        ]
+        if think_tok > 0:
+            categories.append({"id": "thinking", "label": "Thinking", "tokens": think_tok, "color": "thinking"})
+        return {
+            "used": used, "size": size, "pct": pct, "exact": exact,
+            "agent": agent, "model": model_name or model_val,
+            "categories": categories, "memoryFiles": mem_files,
+            "buffer": buffer_tok, "free": free_tok,
+            "turns": turns, "toolCalls": tool_calls, "compactions": compactions,
+            "autocompact": ac,
+        }
+
+    def waiting(self) -> list[dict]:
+        return [{"key": q["key"], "text": q["text"], "images": len(q["images"])} for q in self.queue]
+
+    def save(self, all_of_it: bool = False):
+        self.r["options"], self.r["usage"] = self.options, self.usage
+        self.r["queue"] = [{k: q[k] for k in ("key", "text", "images")} for q in self.queue]
+        files = [(CHATS / f"{self.r['id']}.json", self.r)] + ([(CHATS / f"{self.r['id']}.events", self.events)] if all_of_it else [])
+        for f, what in files:
+            tmp = f.with_name(f.name + ".tmp")
+            tmp.write_text(json.dumps(what, ensure_ascii=False))
+            tmp.replace(f)
+
+    def tell(self, **msg):
+        self.hub.send({**msg, "chat": self.r["id"]}, self.r["id"])
+
+    def mark(self, state: str | None = None):
+        self.state = state or self.state
+        self.touched = time.time()
+        self.hub.changed()
+        self.tell(ev="state", state=self.state, agent=self.r["agent"], hybrid=bool(self.r.get("hybrid")), agents=installed_agents(), title=self.r["title"], options=self.options, usage=self.usage, commands=self.commands,
+                  asks=[a["show"] for a in self.asks], queue=self.waiting(), steer=self.agent.steers, cut=self.cut, autocompact=self.autocompact_config())
+
+    def handoff_context(self) -> str:
+        """Tóm tắt gọn ngữ cảnh chung khi chuyển qua lại giữa các agent (Claude Code, Antigravity, Codex…) trong cùng session."""
+        lines, files = [], []
+        for e in self.events:
+            t = e.get("t")
+            if t == "user" and e.get("text"):
+                lines.append(f"User: {clip(e['text'].strip(), 600)}")
+            elif t == "say" and e.get("text"):
+                who = AGENT_NAMES.get(e.get("agent", self.r["agent"]), e.get("agent", "Agent"))
+                lines.append(f"{who}: {clip(e['text'].strip(), 700)}")
+            elif t == "tool":
+                for d in e.get("diffs") or []:
+                    p = d.get("path")
+                    if p and p not in files:
+                        files.append(p)
+        body = "\n\n".join(lines[-12:])
+        if len(body) > 5500:
+            body = "…\n\n" + body[-5500:]
+        parts = ["[Context handoff from the same iDev session — continue seamlessly from here.]"]
+        if files:
+            parts.append("Files touched earlier: " + ", ".join(files[-20:]))
+        if body:
+            parts.append(body)
+        return "\n\n".join(parts)
+
+    async def switch_agent(self, target: str, reason: str = "", force: bool = True):
+        if target not in self.hub.agents:
+            raise Failed(f"unknown agent: {target}")
+        if target == "codex" and not has_codex():
+            raise Failed("Codex is not installed on this host (install codex or codex-acp)")
+        if target == self.r["agent"]:
+            return
+        was_running = self.state != "idle"
+        if was_running:
+            if not force:
+                raise Failed("the session is running, stop it first")
+            self.stop()
+            self.settle()
+            self.asks = []
+            self.turning, self.state = False, "idle"
+        old = self.r["agent"]
+        if self.r.get("session"):
+            self.r.setdefault("sessions", {})[old] = self.r["session"]
+            self.hub.by_session.pop((old, self.r["session"]), None)
+        if self.live:
+            await self.close()
+        self.live = False
+        self.r["agent"] = target
+        self.r["session"] = self.r.get("sessions", {}).get(target, "")
+        self.options = []
+        self.commands = []
+        self.r["handoff"] = True
+        name = AGENT_NAMES.get(target, target)
+        note_why = ", ".join(x for x in ("stopped previous turn" if was_running else "", reason) if x)
+        self.add({"t": "note", "text": f"Switched to {name}{f' ({note_why})' if note_why else ''}. History kept; context summary will be sent on the next turn."})
+        self.save(True)
+        self.mark()
+
+    # -------- sự kiện
+
+    def add(self, e: dict) -> int:
+        self.events.append(e)
+        self.tell(ev="event", i=len(self.events) - 1, e=e)
+        return len(self.events) - 1
+
+    def more(self, kind: str, text: str):
+        if not text:
+            return
+        if self.events and self.events[-1]["t"] == kind:
+            self.events[-1]["text"] += text
+            self.tell(ev="more", i=len(self.events) - 1, text=text)
+        else:
+            self.add({"t": kind, "text": text})
+
+    def update(self, u: dict):
+        kind = u.get("sessionUpdate")
+        if kind in ("agent_message_chunk", "agent_thought_chunk", "user_message_chunk"):
+            if kind == "user_message_chunk" and not self.loading:
+                return  # đã ghi khi gửi
+            c = u.get("content") or {}
+            self.more({"a": "say", "u": "user"}[kind[0]] if "thought" not in kind else "think", c.get("text") or ("[image]" if c.get("type") == "image" else ""))
+        elif kind in ("tool_call", "tool_call_update"):
+            self.tool(u)
+        elif kind == "plan":
+            e = {"t": "plan", "entries": [{"text": x.get("content", ""), "status": x.get("status", "")} for x in u.get("entries") or []]}
+            i = next((i for i in range(len(self.events) - 1, -1, -1) if self.events[i]["t"] in ("plan", "user")), None)
+            if i is not None and self.events[i]["t"] == "plan":
+                self.events[i] = e
+                self.tell(ev="event", i=i, e=e)
+            else:
+                self.add(e)
+        elif kind == "available_commands_update":
+            self.commands = [{"name": c["name"], "about": clip(c.get("description") or "", 160)} for c in u.get("availableCommands") or []]
+            self.mark()
+        elif kind == "config_option_update":
+            self.options = u.get("configOptions") or self.options
+            self.mark()
+        elif kind == "current_mode_update":
+            for o in self.options:
+                if o["id"] == "mode":
+                    o["currentValue"] = u.get("currentModeId")
+            self.mark()
+        elif kind == "usage_update":
+            if u.get("size"):
+                self.usage = {"used": u.get("used") or 0, "size": u["size"]}
+                self.tell(ev="usage", usage=self.usage)
+        elif kind == "session_info_update" and u.get("title") and not self.r.get("named"):
+            self.r["title"] = clip(str(u["title"]).splitlines()[0], 100)
+            self.mark()
+
+    def tool(self, u: dict):
+        i = self.tools.get(u["toolCallId"])
+        e = dict(self.events[i]) if i is not None else {"t": "tool", "id": u["toolCallId"], "title": "", "kind": "", "status": "pending", "input": "", "out": "", "diffs": []}
+        for k in ("title", "kind", "status"):
+            if u.get(k):
+                e[k] = clip(str(u[k]), 400)
+        raw = u.get("rawInput")
+        if raw:
+            e["input"] = clip(raw.get("command") or raw.get("CommandLine") or raw if isinstance(raw, dict) else raw, OUT_MAX)
+        text = []
+        for c in u.get("content") or []:
+            if c.get("type") == "diff":
+                d = {"path": c.get("path", ""), "old": clip(c.get("oldText") or "", DIFF_MAX), "new": clip(c.get("newText") or "", DIFF_MAX)}
+                e["diffs"] = [x for x in e["diffs"] if x["path"] != d["path"]] + [d] if len(u["content"]) == 1 else e["diffs"] + [d] if d not in e["diffs"] else e["diffs"]
+            elif c.get("type") == "content" and (c.get("content") or {}).get("type") == "text":
+                text.append(c["content"]["text"])
+        if text or isinstance(u.get("rawOutput"), str):
+            e["out"] = clip("\n".join(text) or u["rawOutput"], OUT_MAX)
+        if u.get("locations"):
+            e["at"] = [{"path": x.get("path"), "line": x.get("line")} for x in u["locations"][:5]]
+        if i is None:
+            self.tools[e["id"]] = self.add(e)
+        elif e != self.events[i]:
+            self.events[i] = e
+            self.tell(ev="event", i=i, e=e)
+
+    def ask(self, req, p: dict):
+        call = p.get("toolCall") or {}
+        if call.get("toolCallId"):
+            self.tool(call)
+        i = self.tools.get(call.get("toolCallId"))
+        e = self.events[i] if i is not None else {}
+        self.asks.append({"req": req, "show": {"key": secrets.token_hex(4), "title": e.get("title") or call.get("title") or "Permission", "input": "" if e.get("diffs") else e.get("input", ""), "diffs": [d["path"] for d in e.get("diffs") or []], "tool": e.get("id"),
+                                               "options": [{"id": o["optionId"], "name": o["name"], "kind": o["kind"]} for o in p.get("options") or []]}})
+        self.mark("waiting")
+
+    def permit(self, key: str, option: str | None):
+        a = next((a for a in self.asks if a["show"]["key"] == key), None)
+        if not a:
+            return
+        if option is not None and option not in [o["id"] for o in a["show"]["options"]]:
+            raise Failed("unknown option")
+        self.asks.remove(a)
+        self.agent.put({"id": a["req"], "result": {"outcome": {"outcome": "selected", "optionId": option} if option is not None else {"outcome": "cancelled"}}})
+        # Agent có khi tự làm việc ngoài lượt (server nền của nó vừa chết) và xin duyệt. Không có turn() nào đang chờ để trả
+        # session về idle, nên làm ở đây, rồi gửi tiếp tin đang xếp hàng.
+        self.mark("waiting" if self.asks else "running" if self.turning else "idle")
+        self.next()
+
+    # -------- lượt
+
+    def opened(self, got: dict):
+        self.live = True
+        self.options = got.get("configOptions") or self.options
+        tier = (((got.get("_meta") or {}).get("antigravity") or {}).get("tier") or {}).get("name")
+        if self.r["agent"] == "agy" and tier:  # Antigravity chỉ nói tên gói lúc mở session; idev cost cần nó
+            (BASE / "agy-plan").write_text(clip(str(tier), 60))
+
+    async def wake(self):
+        async with self.lock:
+            await self.agent.ready()
+            if self.live:
+                return
+            if not Path(self.r["path"]).is_dir():
+                raise Failed(f"no such folder: {self.r['path']}")
+            at = {"cwd": self.r["path"], "mcpServers": []}
+            if self.r.get("session"):
+                self.hub.by_session[(self.r["agent"], self.r["session"])] = self
+                try:
+                    self.opened(await self.agent.call("session/resume", {**at, "sessionId": self.r["session"]}))
+                except Failed as e:
+                    # Claude Code chỉ ghi session ra đĩa khi có tin đầu tiên. Chưa trả lời gì thì mở cái mới, không mất gì cả.
+                    if e.lost or e.auth or any(x["t"] in ("say", "think", "tool") for x in self.events):
+                        raise
+                    self.hub.by_session.pop((self.r["agent"], self.r["session"]), None)
+                    self.r["session"] = ""
+            if not self.r.get("session"):
+                got = await self.agent.call("session/new", at)
+                self.r["session"] = got["sessionId"]
+                self.hub.by_session[(self.r["agent"], got["sessionId"])] = self
+                self.opened(got)
+            # Lựa chọn của chủ (model, mode…) đi theo session, kể cả khi agent vừa khởi động lại.
+            for k, v in (self.r.get("chosen") or {}).items():
+                if any(o["id"] == k and o.get("currentValue") != v for o in self.options):
+                    try:
+                        await self.choose(k, v)
+                    except Failed as e:
+                        self.add({"t": "note", "text": f"Could not restore {k}: {e}"})
+            self.save()
+            self.mark()
+
+    async def choose(self, k: str, v: str):
+        got = await self.agent.call("session/set_config_option", {"sessionId": self.r["session"], "configId": k, "value": v})
+        self.options = got.get("configOptions") or self.options
+        self.r.setdefault("chosen", {})[k] = v
+
+    def fresh(self, key) -> bool:
+        """Mất nối giữa lúc gửi thì iDev gửi lại cùng một mã: tin đã nhận rồi thì không chạy lần nữa."""
+        if not key:
+            return True
+        got = self.r.setdefault("keys", [])
+        if key in got:
+            return False
+        self.r["keys"] = [*got, str(key)][-50:]
+        return True
+
+    def resume(self):
+        if not self.cut:
+            raise Failed("nothing to resume")
+        last = next((e["text"] for e in reversed(self.events) if e["t"] == "user"), "")
+        self.say("The previous turn was cut off because the host or the agent restarted. Check the current state of what you were doing, then continue from where it stopped."
+                 + (f"\n\nMy last message, in case you did not get it:\n{last}" if last else ""), [], {"t": "note", "text": "Resumed."})
+
+    def settle(self):
+        for i, e in enumerate(self.events):  # công cụ dở dang của lượt vừa dừng
+            if e["t"] == "tool" and e["status"] in ("pending", "in_progress"):
+                self.events[i] = {**e, "status": "stopped"}
+                self.tell(ev="event", i=i, e=self.events[i])
+
+    def say(self, text: str, images: list, show: dict | None = None):
+        if self.state != "idle":
+            self.queue.append({"key": secrets.token_hex(4), "text": text, "images": images, "hold": None})
+            self.save()
+            return self.mark()
+        self.paused = False
+        self.turning, self.state = True, "running"  # đặt ngay, để tin gửi sát nhau vào hàng đợi thay vì chạy chồng
+        asyncio.ensure_future(self.turn(text, images, show))
+
+    def next(self) -> bool:
+        """Chạy tin đứng đầu hàng. Tin đang được sửa thì cả hàng chờ nó, để thứ tự chủ xếp không đổi."""
+        if self.state != "idle" or self.paused or not self.queue or self.queue[0]["hold"]:
+            return False
+        q = self.queue.pop(0)
+        self.save()
+        self.say(q["text"], q["images"])
+        return True
+
+    def free(self, who):
+        """Cửa sổ đang sửa đã đóng hay mất nối: trả tin về hàng như cũ."""
+        held = [q for q in self.queue if q["hold"] is who]
+        for q in held:
+            q["hold"] = None
+        if held:
+            self.next()
+
+    async def line(self, act: str, key: str, text: str, who):
+        """Việc chủ làm với một tin đang xếp hàng: hold (mở ra sửa), free (thôi sửa), edit, drop, now."""
+        q = next((q for q in self.queue if q["key"] == key), None)
+        if not q:
+            if act == "free":
+                return
+            raise Failed("That message was already sent.")
+        if act == "now":
+            self.queue.remove(q)
+            q["hold"] = None
+            if self.state != "idle" and self.turning and self.live and self.agent.steers and not q["text"].startswith("/"):
+                try:
+                    got = await self.agent.call("_session/steering", {"sessionId": self.r["session"], "prompt": blocks(q["text"], q["images"]), "_meta": {"steering": {"idleBehavior": "promptRequired"}}})
+                except Failed:
+                    self.queue.insert(0, q)
+                    self.mark()
+                    raise
+                if got.get("outcome") == "injected":
+                    self.add({"t": "user", "text": q["text"], "images": len(q["images"]), "at": time.time()})
+                    self.save(True)
+                    return self.mark()
+            self.queue.insert(0, q)
+            self.paused = False
+            if self.state != "idle":  # agent này không nhận tin giữa lượt: dừng bước đang chạy, rồi turn() lấy tin này ra chạy
+                self.stop()
+            elif not self.next():
+                self.mark()
+            return
+        if act == "hold":
+            q["hold"] = who
+            return
+        q["hold"] = None
+        if act == "edit":
+            if not text.strip() and not q["images"]:
+                raise Failed("empty message")
+            q["text"] = text
+        elif act == "drop":
+            self.queue.remove(q)
+        self.save()
+        if not self.next():
+            self.mark()
+
+    async def turn(self, text: str, images: list, show: dict | None = None, retried: bool = False):
+        if not retried:
+            m = re.match(r"^/(claude|agy|codex)\s+([\s\S]+)$", text.strip(), re.I)
+            if m:
+                want, body = m.group(1).lower(), m.group(2)
+                if want != self.r["agent"]:
+                    await self.switch_agent(want, f"requested /{want}", force=True)
+                text = body
+            self.add(show or {"t": "user", "text": text, "images": len(images), "at": time.time()})
+        if self.r["title"] == "New session" and not show:
+            self.r["title"] = clip(text.strip().splitlines()[0] if text.strip() else "Image", 60)
+        self.r["updated"] = time.time()
+        self.r["cut"], lost = True, False
+        self.save(True)
+        self.mark("running")
+        send_text = text
+        if self.r.get("handoff"):
+            send_text = self.handoff_context() + "\n\n---\n\nCurrent request:\n" + text
+            self.r["handoff"] = False
+        try:
+            await self.wake()
+            got = await self.agent.call("session/prompt", {"sessionId": self.r["session"], "prompt": blocks(send_text, images)})
+            why = got.get("stopReason")
+            if why == "end_turn" and text.startswith("/compact") and self.events[-1]["t"] == "user":
+                self.add({"t": "note", "text": "Context compacted."})
+            if why != "end_turn":
+                self.add({"t": "note", "text": {"cancelled": "Stopped.", "max_tokens": "Stopped: reached the output limit.", "refusal": "The agent declined this request."}.get(why, f"Stopped: {why}")})
+            # AutoCompact: tự tóm tắt khi ngữ cảnh đạt ngưỡng đã cấu hình (sau một lượt bình thường)
+            if why == "end_turn" and not text.strip().startswith("/compact"):
+                ac = self.autocompact_config()
+                sz, us = int(self.usage.get("size") or 0), int(self.usage.get("used") or 0)
+                if ac["enabled"] and sz > 0 and (100.0 * us / sz) >= ac["threshold"] and self.r.get("_last_ac_used") != us:
+                    self.r["_last_ac_used"] = us
+                    self.add({"t": "note", "text": f"AutoCompact triggered at {round(100 * us / sz)}% (threshold {ac['threshold']}%). Compacting context…"})
+                    cgot = await self.agent.call("session/prompt", {"sessionId": self.r["session"], "prompt": blocks("/compact", [])})
+                    if cgot.get("stopReason") == "end_turn":
+                        self.add({"t": "note", "text": "Context compacted."})
+        except Failed as e:
+            ready_others = [a["id"] for a in installed_agents() if a["ready"] and a["id"] != self.r["agent"] and a["id"] in self.hub.agents]
+            hit_limit = bool(re.search(r"5-hour limit|weekly limit|hit your .*limit|quota|rate limit|not (logged|signed) in|oauth|authenticat", str(e), re.I))
+            if self.r.get("hybrid") and not retried and hit_limit and ready_others:
+                await self.switch_agent(ready_others[0], f"{self.r['agent']} hit a limit or auth error", force=True)
+                return await self.turn(text, images, show, retried=True)
+            lost = e.lost
+            self.failed(e)
+        except Exception as e:
+            self.add({"t": "error", "text": f"{type(e).__name__}: {e}"})
+        self.settle()
+        self.r["cut"] = lost
+        self.asks = []
+        self.r["updated"] = time.time()
+        self.turning, self.state = False, "idle"
+        self.save(True)
+        if not self.next():
+            self.mark("idle")
+
+    def failed(self, e: Failed):
+        self.add({"t": "error", "text": str(e), **({"signin": True} if e.auth else {})})
+        if e.auth:
+            self.hub.accounts[self.r["agent"]] = {"in": False, "who": ""}
+            self.hub.send({"ev": "accounts", "accounts": self.hub.accounts})
+
+    def cancel(self):
+        self.paused = bool(self.queue)  # Stop là dừng hẳn: tin xếp hàng ở lại, chờ chủ gửi, sửa hay xoá
+        if self.state == "idle":
+            return self.mark()
+        self.stop()
+
+    def stop(self):
+        for a in list(self.asks):
+            self.permit(a["show"]["key"], None)
+        if self.live:
+            self.agent.put({"method": "session/cancel", "params": {"sessionId": self.r["session"]}})
+
+    async def close(self):
+        if self.live and self.state == "idle":
+            self.live = False
+            try:
+                await asyncio.wait_for(self.agent.call("session/close", {"sessionId": self.r["session"]}), 20)
+            except (Failed, asyncio.TimeoutError):
+                pass
+            self.hub.changed()
+
+
+# ------------------------------------------------------------------ hub
+
+class Hub:
+    def __init__(self):
+        self.loop = asyncio.get_running_loop()
+        self.agents = {a: Agent(self, a) for a in AGENT_NAMES}
+        self.chats, self.by_session, self.clients, self.ports = {}, {}, {}, []
+        self.left, self.dirty, self.last, self.book = time.time(), False, None, (0, {})
+        self.accounts, self.asked, self.logins = {}, 0.0, {}
+        self.load, self.beats, self.told = {}, [], (None, 0.0)
+        try:  # màu chủ gắn cho dự án, nhóm, session, việc trên máy này: {"project:/đường/dẫn": "red"}
+            self.colors = json.loads((BASE / "colors.json").read_text())
+        except (OSError, ValueError):
+            self.colors = {}
+        for f in CHATS.glob("*.json"):
+            try:
+                r = json.loads(f.read_text())
+                ev = f.with_suffix(".events")
+                self.chats[r["id"]] = Chat(self, r, json.loads(ev.read_text()) if ev.exists() else [])
+            except (ValueError, KeyError, OSError) as e:
+                print(f"skipped {f.name}: {e}", file=sys.stderr, flush=True)
+
+    def send(self, msg: dict, chat: str | None = None):
+        line = (json.dumps(msg, ensure_ascii=False) + "\n").encode()
+        for w, open_ in list(self.clients.items()):
+            if chat is None or chat in open_:
+                if w.transport.get_write_buffer_size() > LINE_MAX:  # bên kia treo; nó sẽ nối lại
+                    w.close()
+                else:
+                    w.write(line)
+
+    def changed(self):
+        # names() và roots() còn chạy trong luồng phụ. Gọi thẳng vào vòng lặp từ đó từng làm chết cả hub, kèm mọi lượt đang chạy.
+        if not self.dirty:
+            self.dirty = True
+            self.loop.call_soon_threadsafe(self.loop.call_later, 0.1, self.flush)
+
+    def flush(self):
+        self.dirty = False
+        self.send({"ev": "chats", "chats": [c.brief() for c in self.chats.values()]})
+
+    def color(self, keys: list, color: str):
+        if color and color not in COLORS or not all(isinstance(k, str) and len(k) < 2000 and re.match(r"(project|group|chat|task):.", k) for k in keys):
+            raise Failed("unknown color or item")
+        now = {**{k: c for k, c in self.colors.items() if k not in keys}, **({k: color for k in keys} if color else {})}
+        if now == self.colors:
+            return
+        self.colors = now
+        tmp = BASE / "colors.json.tmp"
+        tmp.write_text(json.dumps(now, ensure_ascii=False))
+        tmp.replace(BASE / "colors.json")
+        self.send({"ev": "colors", "colors": now})
+
+    def busy(self) -> bool:
+        return any(c.state != "idle" for c in self.chats.values())
+
+    def make(self, m: dict, **more) -> Chat:
+        if m.get("agent") not in self.agents or not Path(m.get("path", "")).is_dir():
+            raise Failed("unknown agent or folder")
+        now = time.time()
+        r = {"id": time.strftime("%m%d-%H%M%S-") + secrets.token_hex(2), "agent": m["agent"], "path": m["path"], "project": m.get("project") or Path(m["path"]).name,
+             "title": "New session", "created": now, "updated": now, "session": "", **more}
+        c = self.chats[r["id"]] = Chat(self, r)
+        return c
+
+    async def do(self, m: dict, w) -> object:
+        op = m.get("op")
+        if op == "ping":  # iDev hỏi xem đường nối còn sống không
+            return True
+        if op == "retire":
+            if self.busy():
+                return {"busy": True}
+            asyncio.get_running_loop().call_later(0.2, self.quit)
+            return {"busy": False}
+        if op == "new":
+            c = self.make(m)
+            c.r["chosen"] = {k: v for k, v in (m.get("chosen") or {}).items() if isinstance(v, str)}
+            c.save(True)
+            self.changed()
+            return c.brief()
+        if op == "earlier":
+            a = self.agents[m["agent"]]
+            await a.ready()
+            got = await asyncio.wait_for(a.call("session/list", {"cwd": m["path"]}), 60)
+            have = {c.r.get("session") for c in self.chats.values()}
+            return [{"session": s["sessionId"], "title": clip(s.get("title") or "Untitled", 120), "updated": s.get("updatedAt")}
+                    for s in got.get("sessions") or [] if s["sessionId"] not in have and (s.get("cwd") or m["path"]).rstrip("/") == m["path"]][:100]
+        if op == "adopt":
+            c = self.make(m, session=m["session"], title=clip(m.get("title") or "Earlier session", 100), named=True)
+            c.loading = True
+            self.by_session[(m["agent"], m["session"])] = c
+            try:
+                await c.agent.ready()
+                c.opened(await c.agent.call("session/load", {"sessionId": m["session"], "cwd": m["path"], "mcpServers": []}))
+                await asyncio.sleep(0.3)
+            except Failed:
+                del self.chats[c.r["id"]]
+                raise
+            finally:
+                c.loading = False
+            c.save(True)
+            self.changed()
+            return c.brief()
+        if op == "color":
+            self.color(m.get("keys") or [], str(m.get("color") or ""))
+            return True
+        if op == "login":
+            await self.login(m["agent"], w, bool(m.get("switch")))
+            return True
+        if op == "logout":
+            await self.logout(m["agent"])
+            return self.accounts
+        if op == "login-cancel":
+            self.stop_login(m["agent"])
+            return True
+        if op == "accounts":
+            await self.check_accounts()
+            return self.accounts
+        if op == "quota":
+            return await self.check_quota()
+        if op in ("usage", "release", "disk", "clean"):
+            return await self.resources(op, [str(x) for x in m.get("items") or []])
+        if op == "project":
+            return await asyncio.get_running_loop().run_in_executor(None, self.project, m)
+        if op == "tree":  # cây tệp, chỉ đọc
+            root = Path(m.get("path") or "")
+            if not root.is_absolute() or not root.is_dir() or not (str(root) in self.roots() or (root / ".git").exists() and HOME in root.parents):
+                raise Failed(f"not a project on this host: {root}")
+            try:
+                return await asyncio.get_running_loop().run_in_executor(None, files.answer, root, m)
+            except files.Wrong as e:
+                raise Failed(str(e))
+        if op == "read":
+            f = Path(m["path"]).resolve()
+            if not any(f.is_relative_to(Path(c.r["path"]).resolve()) for c in self.chats.values()) or not f.is_file():
+                raise Failed("file is not in a project with a session")
+            if f.stat().st_size > 2 << 20:
+                raise Failed("file is larger than 2 MB")
+            return f.read_text(errors="replace")
+        c = self.chats.get(m.get("chat"))
+        if not c:
+            raise Failed("no such session")
+        if op == "open":
+            self.clients[w].add(c.r["id"])
+            c.free(w)
+            if not c.live and c.state == "idle":
+                asyncio.ensure_future(self.warm(c))  # để có model, mode và lệnh / ngay khi mở tab
+            return c.full()
+        if op == "shut":
+            self.clients[w].discard(c.r["id"])
+            c.free(w)
+        elif op == "send":
+            if not (m.get("text") or "").strip() and not m.get("images"):
+                raise Failed("empty message")
+            if c.fresh(m.get("key")):
+                c.say(m.get("text") or "", m.get("images") or [])
+        elif op == "resume":
+            c.resume()
+        elif op == "cancel":
+            c.cancel()
+        elif op == "queue":
+            await c.line(str(m.get("act")), str(m.get("key")), str(m.get("text") or ""), w)
+        elif op == "permit":
+            c.permit(m["key"], m.get("option"))
+        elif op == "set":
+            await c.wake()
+            await c.choose(m["k"], m["v"])
+            c.save()
+            c.mark()
+        elif op == "rename":
+            c.r["title"], c.r["named"] = clip(m["title"].strip() or c.r["title"], 100), True
+            c.save()
+            c.mark()
+        elif op == "star":  # lưu cùng session, nên mọi cửa sổ và mọi máy nối vào đều thấy; giờ đánh dấu giữ thứ tự trong Favorites
+            c.r["star"] = time.time() if m.get("on") else 0
+            c.save()
+            self.changed()
+        elif op == "switch_agent":
+            await c.switch_agent(str(m.get("agent") or ""))
+        elif op == "hybrid":
+            c.r["hybrid"] = bool(m.get("on"))
+            c.save()
+            c.mark()
+        elif op == "context":
+            return c.context_stats()
+        elif op == "autocompact":
+            scope = str(m.get("scope") or "host")
+            enabled = bool(m.get("enabled"))
+            threshold = _clamp_threshold(m.get("threshold", 85))
+            if scope == "session":
+                c.r["autocompact"] = {"enabled": enabled, "threshold": threshold}
+            else:
+                c.r.pop("autocompact", None)
+                write_autocompact(enabled, threshold)
+            c.save()
+            c.mark()
+            return c.context_stats()
+        elif op == "files":
+            p = await asyncio.create_subprocess_exec("git", "ls-files", "-co", "--exclude-standard", cwd=c.r["path"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            names = (await p.communicate())[0].decode(errors="replace").splitlines()
+            q = m.get("q", "").lower()
+            hit = [n for n in names if q in n.lower()]
+            return sorted(hit, key=lambda n: (q not in n.rsplit("/", 1)[-1].lower(), len(n)))[:20]
+        elif op == "remove":
+            # Chỉ bỏ khỏi iDev. Lịch sử của chính agent còn nguyên, mở lại được bằng Earlier Sessions.
+            if c.state != "idle":
+                raise Failed("the session is running, stop it first")
+            await c.close()
+            del self.chats[c.r["id"]]
+            self.by_session.pop((c.r["agent"], c.r["session"]), None)
+            self.color(["chat:" + c.r["id"]], "")
+            for x in (".json", ".events"):
+                (CHATS / (c.r["id"] + x)).unlink(missing_ok=True)
+            self.changed()
+        else:
+            raise Failed(f"unknown request {op}")
+        return True
+
+    async def warm(self, c: Chat):
+        try:
+            await c.wake()
+        except Failed as e:
+            c.failed(e)
+
+    async def client(self, r, w):
+        self.clients[w] = set()
+        w.write((json.dumps({"ev": "hello", "version": VERSION}) + "\n").encode())
+        w.write((json.dumps({"ev": "chats", "chats": [c.brief() for c in self.chats.values()]}) + "\n" + json.dumps({"ev": "ports", "ports": self.ports}) + "\n" + json.dumps({"ev": "accounts", "accounts": self.accounts}) + "\n" + json.dumps({"ev": "colors", "colors": self.colors}) + "\n").encode())
+        if self.load:
+            w.write((json.dumps({"ev": "load", **self.load}) + "\n").encode())
+        if time.time() - self.asked > 600:
+            asyncio.ensure_future(self.check_accounts())
+
+        async def one(m):
+            try:
+                back = {"id": m.get("id"), "ok": await self.do(m, w)}
+            except Failed as e:
+                back = {"id": m.get("id"), "error": str(e)}
+            except Exception as e:
+                back = {"id": m.get("id"), "error": f"{type(e).__name__}: {e}"}
+            w.write((json.dumps(back, ensure_ascii=False) + "\n").encode())
+
+        try:
+            while True:
+                line = await r.readline()
+                if not line:
+                    break
+                m = json.loads(line)
+                if m.get("op") == "tell" and m.get("login"):
+                    to = self.logins.get(m["login"], (None, None))[1]
+                    if to in self.clients:
+                        to.write((json.dumps({"ev": "signin", "agent": m["login"], "url": m.get("what")}) + "\n").encode())
+                    w.write((json.dumps({"ok": to in self.clients}) + "\n").encode())
+                elif m.get("op") == "tell":  # từ shim open: có ai đang nối thì chuyển, không thì để `open` thật làm
+                    # Chỉ một cửa sổ: cái chủ vừa thao tác gần nhất.
+                    to = self.last if self.last in self.clients else next((x for x in self.clients if x is not w), None)
+                    if to:
+                        what = str(m.get("what"))
+                        full = os.path.normpath(os.path.join(m.get("cwd") or "/", what))
+                        # App thì để lại nút trong chính session đã build nó: thông báo ở góc màn hình dễ trôi mất.
+                        at = next((c for c in self.chats.values() if c.state != "idle" and full.startswith(c.r["path"] + "/")), None) if what.rstrip("/").endswith(".app") else None
+                        if at:
+                            at.add({"t": "app", "path": full})
+                        to.write((json.dumps({"ev": "show", "what": what, "cwd": m.get("cwd"), "in": at and at.r["id"]}) + "\n").encode())
+                    w.write((json.dumps({"ok": to is not None}) + "\n").encode())
+                else:
+                    self.last = self.last if m.get("id") == "ask" or m.get("op") == "ping" else w
+                    # Theo thứ tự nhận: phần đầu của do() chạy ngay, nên hai tin gửi liền nhau không đảo chỗ.
+                    asyncio.ensure_future(one(m))
+        except (ValueError, ConnectionError):
+            pass
+        finally:
+            self.clients.pop(w, None)
+            self.left = time.time()
+            for c in self.chats.values():
+                c.free(w)
+            w.close()
+
+    # -------- đăng nhập. Lệnh đăng nhập chạy ở đây (có keychain), trang web mở ở máy chủ đang ngồi, iDev nối cổng gọi về.
+
+    async def check_accounts(self):
+        self.asked = time.time()
+
+        def look() -> dict:
+            got = {}
+            for a, cmd in (("claude", ["claude", "auth", "status"]), ("agy", ["agy", "login", "--status"])):
+                if not shutil.which(cmd[0]):
+                    continue
+                try:
+                    p = subprocess.run(cmd, capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL, cwd=HOME)
+                except subprocess.TimeoutExpired:
+                    continue
+                if a == "claude":
+                    try:
+                        d = json.loads(p.stdout)
+                    except ValueError:
+                        continue
+                    got[a] = {"in": bool(d.get("loggedIn")), "who": d.get("email") or d.get("authMethod") or ""}
+                else:
+                    who = re.search(r"[^\s<>]+@[^\s<>]+", p.stdout)
+                    got[a] = {"in": p.returncode == 0, "who": who.group(0) if who else ""}
+            return got
+        self.accounts = await asyncio.get_running_loop().run_in_executor(None, look)
+        self.send({"ev": "accounts", "accounts": self.accounts})
+
+    async def check_quota(self) -> dict:
+        def look() -> dict:
+            if not shutil.which("agy"):
+                return {"agy": []}
+            try:
+                p = subprocess.run(["agy", "usage"], capture_output=True, text=True, timeout=25, stdin=subprocess.DEVNULL, cwd=HOME)
+            except (subprocess.TimeoutExpired, OSError):
+                return {"agy": [], "error": "agy usage timed out"}
+            raw = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", (p.stdout or "") + "\n" + (p.stderr or ""))
+            items = []
+            for line in raw.replace("\r", "\n").splitlines():
+                m = re.match(r"^\s*(.+?)\s+(Weekly|Five Hour)\s+Limit\s+Remaining\s+(\d+(?:\.\d+)?)%\s*(.*)$", line, re.I)
+                if not m:
+                    continue
+                pool, kind_raw, rem_s, reset_s = m.group(1).strip(), m.group(2).lower(), m.group(3), m.group(4).strip()
+                rem = float(rem_s)
+                resets = None
+                if reset_s:
+                    rm = re.match(r"^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})(?:\s+([+-]\d{2})(?::?(\d{2}))?)?", reset_s)
+                    if rm:
+                        tz = f"{rm.group(3)}:{rm.group(4) or '00'}" if rm.group(3) else ""
+                        try:
+                            from datetime import datetime
+                            resets = int(datetime.fromisoformat(f"{rm.group(1)}T{rm.group(2)}:00{tz}").timestamp())
+                        except ValueError:
+                            resets = None
+                items.append({
+                    "pool": pool,
+                    "kind": "weekly" if kind_raw == "weekly" else "five_hour",
+                    "remaining": rem,
+                    "used": round(max(0.0, 100.0 - rem), 1),
+                    "resets": resets,
+                    "resets_text": reset_s,
+                })
+            return {"agy": items, "at": time.time(), **({"error": "not signed in"} if not items and "not signed in" in raw.lower() else {})}
+        return await asyncio.get_running_loop().run_in_executor(None, look)
+
+    def stop_login(self, agent: str):
+        p = self.logins.pop(agent, (None, None))[0]
+        if p and p.returncode is None:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+
+    async def logout(self, agent: str):
+        cmd = {"claude": ["claude", "auth", "logout"], "agy": ["agy", "logout"]}.get(agent)
+        if not cmd or not shutil.which(cmd[0]):
+            raise Failed(f"{agent} is not installed on this host")
+        if any(c.state != "idle" for c in self.chats.values() if c.r["agent"] == agent):
+            raise Failed(f"Stop running {agent} sessions before signing out")
+        self.stop_login(agent)
+        def run_out():
+            return subprocess.run(cmd, capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL, cwd=HOME)
+        p = await asyncio.get_running_loop().run_in_executor(None, run_out)
+        if agent in self.agents:
+            self.agents[agent].kill()
+        await self.check_accounts()
+        if p.returncode != 0 and self.accounts.get(agent, {}).get("in", False):
+            err = (p.stderr or p.stdout or f"exit {p.returncode}").strip()
+            raise Failed(f"Could not sign out of {agent}: {clip(err, 200)}")
+
+    async def login(self, agent: str, w, switch: bool = False):
+        cmd = {"claude": ["claude", "auth", "login"], "agy": ["agy", "login"]}.get(agent)
+        if not cmd or not shutil.which(cmd[0]):
+            raise Failed(f"{agent} is not installed on this host")
+        if switch:
+            await self.logout(agent)
+        self.stop_login(agent)
+        ours, theirs = pty.openpty()  # cả hai chỉ chịu chạy khi thấy có terminal
+        env = {**os.environ, "IDEV_LOGIN": agent, "TERM": "xterm-256color"}
+        try:
+            p = await asyncio.create_subprocess_exec(shutil.which(cmd[0]), *cmd[1:], stdin=theirs, stdout=theirs, stderr=theirs, env=env, cwd=str(HOME), start_new_session=True)
+        finally:
+            os.close(theirs)
+        self.logins[agent] = (p, w)
+        text, loop = [b""], asyncio.get_running_loop()
+
+        def drain():
+            try:
+                b = os.read(ours, 65536)
+            except OSError:
+                b = b""
+            text[0] = (text[0] + b)[-4000:]
+            if not b:
+                loop.remove_reader(ours)
+        loop.add_reader(ours, drain)
+
+        async def finish():
+            try:
+                rc = await asyncio.wait_for(p.wait(), 600)
+            except asyncio.TimeoutError:
+                rc = None
+            if self.logins.get(agent, (None,))[0] is p:
+                self.stop_login(agent) if rc is None else self.logins.pop(agent)
+            await asyncio.sleep(0.2)
+            loop.remove_reader(ours)
+            os.close(ours)
+            await self.check_accounts()
+            ok = rc == 0 and self.accounts.get(agent, {}).get("in", False)
+            if ok and not any(c.state != "idle" for c in self.chats.values() if c.r["agent"] == agent):
+                self.agents[agent].kill()  # tiến trình cũ còn giữ đăng nhập cũ; session tự nối lại ở tin sau
+            plain = re.sub(rb"\x1b\[[0-9;?]*[A-Za-z]", b"", text[0]).decode(errors="replace").strip().splitlines()
+            why = "" if ok else "timed out after 10 minutes" if rc is None else "cancelled" if rc < 0 else clip(plain[-1] if plain else f"exit {rc}", 300)
+            self.send({"ev": "signed", "agent": agent, "ok": ok, "why": why})
+        asyncio.ensure_future(finish())
+
+    # -------- bộ nhớ, swap, CPU, đĩa. Phần đo và danh sách thứ dừng được nằm ở idev-usage.
+
+    def resting(self) -> list[Chat]:
+        return [c for c in self.chats.values() if c.live and c.state == "idle" and not c.lock.locked()]
+
+    async def rest(self, chats: list[Chat]):
+        for c in chats:
+            await c.close()
+        for a in self.agents.values():  # không còn session nào mở thì cả tiến trình agent cũng nghỉ
+            if not a.waiting and not a.lock.locked() and not any(c.live or c.state != "idle" for c in self.chats.values() if c.r["agent"] == a.name):
+                a.kill()
+
+    async def resources(self, op: str, ids: list[str]) -> object:
+        def away(f, *a):
+            return asyncio.get_running_loop().run_in_executor(None, f, *a)
+        if op == "disk":
+            return await away(usage.disk)
+        if op == "clean":
+            return await away(usage.clean, ids)
+        if op == "usage":
+            got, servers = await away(usage.look), await away(self.listening)
+            idle, mem = self.resting(), sum(g["mem"] for g in got["groups"] if g["name"] == "iDev sessions")
+            mine = [{"id": f"server:{x['port']}:{x['pid']}", "kind": "server", "title": f"Stop localhost:{x['port']}", "about": f"Web server started in {self.names().get(x['path'], Path(x['path']).name)}. The agent that started it may notice and ask you about it.", "safe": False, "mem": 0} for x in servers]
+            if idle:
+                mine.insert(0, {"id": "sessions", "kind": "sessions", "title": f"Close {len(idle)} idle session{'s' * (len(idle) > 1)}", "about": "They stay in the list and reopen with full context at your next message.", "safe": True, "mem": 0 if self.busy() else mem})
+            return {**got, "state": self.load.get("state", "ok"), "items": mine + got["items"]}
+        done, rest = [], []
+        for k in ids:
+            if k == "sessions":
+                await self.rest(self.resting())
+                done.append({"id": k, "title": "Idle sessions", "ok": True, "why": ""})
+            elif k.startswith("server:"):
+                r = {"id": k, "title": f"localhost:{k.split(':')[1]}", "ok": False, "why": ""}
+                try:
+                    if not any(k == f"server:{x['port']}:{x['pid']}" for x in await away(self.listening)):
+                        raise usage.Refused("it changed since you looked, nothing was stopped")
+                    await away(usage.end_tree, int(k.split(":")[2]))
+                    r["ok"] = True
+                except usage.Refused as e:
+                    r["why"] = str(e)
+                done.append(r)
+            else:
+                rest.append(k)
+        return done + (await away(usage.free, rest) if rest else [])
+
+    def beat(self):
+        p = usage.pulse(self.beats[-1] if self.beats else None)
+        self.beats = [*self.beats, p][-4:]
+        heavy = p["level"] >= 4 or (len(self.beats) == 4 and min(b["moving"] for b in self.beats[1:]) >= HEAVY_MB)
+        return {"state": "heavy" if heavy else "tight" if p["level"] >= 2 else "ok", **{k: p[k] for k in ("free", "swap", "moving")},
+                **({"gpu": round(sum(b.get("gpu", 0) for b in self.beats) / len(self.beats)), "gpuMem": p["gpuMem"], "gpuCores": p["gpuCores"]} if "gpu" in p else {})}
+
+    # -------- thư mục dự án. Chạy ở đây vì phiên desktop có keychain, nên git clone dùng được đăng nhập sẵn có.
+
+    def project(self, m: dict) -> object:
+        what, path = m.get("do"), Path(os.path.expanduser(m.get("path") or "~"))
+        if not path.is_absolute() or ".." in path.parts:
+            raise Failed("need an absolute path")
+
+        def git(*a):
+            p = subprocess.run(["git", *a], cwd=path, capture_output=True, text=True, timeout=60)
+            return p.stdout.strip() if p.returncode == 0 else None
+
+        if what == "folders":
+            try:
+                kids = sorted((k for k in path.iterdir() if not k.name.startswith(".") and k.is_dir() and k.suffix not in (".app", ".xcodeproj", ".photoslibrary")), key=lambda k: k.name.lower())
+            except PermissionError:
+                raise Failed(f"macOS does not allow reading {path}")
+            except OSError as e:
+                raise Failed(f"{path}: {e.strerror}")
+            return {"path": str(path), "folders": [{"name": k.name, "git": (k / ".git").exists()} for k in kids]}
+        if what in ("new", "clone"):
+            if path.exists():
+                raise Failed(f"{path} already exists. Use Attach instead")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if what == "new":
+                path.mkdir(mode=0o755)
+                (path / "README.md").write_text(f"# {path.name}\n")
+                for a in (["init", "-q", "-b", "main"], ["add", "README.md"], ["commit", "-q", "-m", "Start project"]):  # task cần có commit đầu
+                    if git(*a) is None:
+                        raise Failed(f"created {path}, but git {a[0]} failed")
+                return {"path": str(path)}
+            url = m.get("url") or ""
+            if not re.match(r"^(https://|ssh://|git@[\w.-]+:)\S+$", url):
+                raise Failed("need an https:// or git@ URL")
+            p = subprocess.run(["git", "clone", "-q", "--", url, str(path)], capture_output=True, text=True, timeout=1800,
+                               env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_SSH_COMMAND": "ssh -o BatchMode=yes"})
+            if p.returncode:
+                raise Failed("git clone failed: " + p.stderr.strip()[-500:])
+            return {"path": str(path)}
+        if not path.is_dir():
+            raise Failed(f"no such folder: {path}")
+        path = path.resolve()
+        busy = [c.r["title"] for c in self.chats.values() if c.r["path"] == str(path) and c.state != "idle"]
+        if what == "info":
+            out = {"path": str(path), "git": (path / ".git").exists(), "running": busy, "sessions": sum(c.r["path"] == str(path) for c in self.chats.values())}
+            if out["git"]:
+                out["changed"] = len((git("status", "--porcelain") or "").splitlines())
+                out["remote"] = bool(git("remote"))
+                out["unpushed"] = int(git("rev-list", "--count", "--branches", "--not", "--remotes") or 0)
+                out["tasks"] = [b.strip("+* ") for b in (git("branch", "--list", "idev/*", "--no-merged", "HEAD") or "").splitlines()]
+            pid, name, uses = 0, "", []
+            for l in subprocess.run(["lsof", "-a", "-u", str(os.getuid()), "-d", "cwd", "-Fpcn"], capture_output=True, text=True, errors="replace").stdout.splitlines():
+                if l[0] == "p":
+                    pid = l[1:]
+                elif l[0] == "c":
+                    name = l[1:]
+                elif l[0] == "n" and (l[1:] + "/").startswith(str(path) + "/"):
+                    uses.append(f"{name} ({pid})")
+            return {**out, "processes": uses[:8]}
+        if what == "trash":
+            if busy:
+                raise Failed("a session is still working here: " + busy[0])
+            if HOME not in path.parents or (path.parent == HOME and path.name in ("Labs", "Projects", "Library", "Documents", "Desktop", "Downloads")):
+                raise Failed(f"refusing to remove {path}")
+            inside = [r for r in self.roots() if path in Path(r).resolve().parents]
+            if inside:
+                raise Failed(f"another project is inside this folder: {inside[0]}")
+            p = subprocess.run(["/usr/bin/trash", str(path)], capture_output=True, text=True)
+            if p.returncode or path.exists():
+                raise Failed("could not move to the Trash: " + (p.stderr or p.stdout).strip())
+            return {"path": str(path)}
+        raise Failed("unknown project request")
+
+    # -------- cổng localhost do agent và terminal của iDev mở ra
+
+    @staticmethod
+    def sort_ports(got: list[dict], lead: dict[int, int], said: dict[int, str]) -> list[dict]:
+        """Một dev server thường mở thêm cổng gỡ lỗi và vài cổng ngẫu nhiên để các phần của nó nói chuyện với nhau.
+        Đánh dấu chúng là `inner`, trừ khi chương trình đó không có cổng nào khác."""
+        odd = lambda n: n >= 49152 or 9229 <= n <= 9240
+        for x in got:
+            mine = [y["port"] for y in got if lead[y["pid"]] == lead[x["pid"]]]
+            x["inner"] = odd(x["port"]) and any(not odd(n) for n in mine)
+            # Tên công cụ có thể nằm ở tiến trình khác cùng nhà: `wrangler` mở, `workerd` nghe.
+            m = next((m for p in (x["pid"], lead[x["pid"]], *(y["pid"] for y in got if lead[y["pid"]] == lead[x["pid"]])) if (m := SERVERS.search(said.get(p, "")))), None)
+            x["app"] = m[1] if m else Path((said.get(x["pid"], "") or "server").split()[0]).name
+        return got
+
+    def listening(self) -> list[dict]:
+        def out(*a):
+            try:
+                return subprocess.run(a, capture_output=True, text=True, errors="replace").stdout
+            except OSError:
+                return ""
+        ports, pid = {}, 0
+        if shutil.which("lsof"):
+            for l in out("lsof", "-nP", "-a", "-u", str(os.getuid()), "-iTCP", "-sTCP:LISTEN", "-Fpn").splitlines():
+                if l.startswith("p"):
+                    pid = int(l[1:])
+                elif l.startswith("n") and l.rsplit(":", 1)[-1].isdigit():
+                    n = int(l.rsplit(":", 1)[1])
+                    if n >= 1024:
+                        ports.setdefault(n, pid)
+        elif shutil.which("ss"):
+            for l in out("ss", "-tlnpH").splitlines():
+                mp = re.search(r":(\d+)\s", l)
+                md = re.search(r"pid=(\d+)", l)
+                if mp and md:
+                    n = int(mp.group(1))
+                    if n >= 1024:
+                        ports.setdefault(n, int(md.group(1)))
+        if not ports:
+            return []
+        up, ours, own, said, lead, local = {}, {os.getpid()}, set(), {}, {}, (BASE / "here").exists()
+        for l in out("ps", "-axo", "pid=,ppid=,command=").splitlines():
+            a = l.split(None, 2)
+            up[int(a[0])] = int(a[1])
+            if len(a) < 3:
+                continue
+            first, said[int(a[0])] = a[2].split()[0], a[2]
+            # Terminal bền của iDev, `idev run`, và terminal hay debug trong cửa sổ VS Code nối tới đây.
+            if ("tmux" in first and " -L idev " in a[2]) or first.startswith("sshd") or ("/.vscode-server/" in first and "/server-main.js" in a[2]) or (local and "/Visual Studio Code.app/" in a[2]):
+                ours.add(int(a[0]))
+            # Cổng nội bộ của chính agent và của VS Code thì không phải thứ chủ muốn mở.
+            if first.rsplit("/", 1)[-1] in ("agy", "claude") or "language_server" in first or "/.vscode-server/" in first or "/debugpy/adapter" in a[2] or (local and ("/Visual Studio Code.app/" in a[2] or "/.vscode/extensions/" in a[2])):
+                own.add(int(a[0]))
+        cwd = {}
+        for l in out("lsof", "-a", "-p", ",".join(str(p) for p in set(ports.values())), "-d", "cwd", "-Fpn").splitlines():
+            if l[0] == "p":
+                pid = int(l[1:])
+            elif l[0] == "n":
+                cwd[pid] = l[1:]
+        def marked(p: int) -> bool:  # agent hay tách server ra riêng; biến môi trường của hub vẫn theo nó
+            return " IDEV_HUB=1" in out("ps", "-Eww", "-o", "command=", "-p", str(p))
+        got, roots = [], sorted(self.roots(), key=len, reverse=True)
+        for n, p in sorted(ports.items()):
+            root = next((r for r in roots if (cwd.get(p, "") + "/").startswith(r + "/")), None)
+            q = lead[p] = p
+            while q > 1 and q not in ours:
+                lead[p], q = q, up.get(q, 0)
+            # Chỉ những gì sinh ra từ iDev mới tự chuyển về máy đang ngồi: máy kia còn chạy dịch vụ khác, cổng của chúng không được đè cổng ở đây.
+            if root and p not in own and (q in ours or marked(p)):
+                got.append({"port": n, "path": root, "pid": p})
+        return self.sort_ports(got, lead, said)
+
+    def roots(self) -> set[str]:
+        return {c.r["path"] for c in self.chats.values()} | set(self.names())
+
+    def names(self) -> dict[str, str]:
+        """Danh bạ: đường dẫn -> tên gọi hiện tại. Dự án đổi tên thì session cũ cũng theo tên mới."""
+        book = BASE / "projects.conf"
+        at = book.stat().st_mtime_ns if book.exists() else 0
+        if at != self.book[0]:
+            rows = [l.split(None, 2) for l in book.read_text().splitlines() if not l.startswith("#")] if at else []
+            me = (BASE / "host").read_text().strip() if (BASE / "host").exists() else ""  # hai máy có thể trùng đường dẫn
+            self.book = (at, {a[2].strip(): a[0] for a in rows if len(a) == 3 and me in ("", a[1])})
+            if self.chats:
+                self.changed()
+        return self.book[1]
+
+    async def watch(self):
+        last = plan = 0.0
+        while True:
+            await asyncio.sleep(4)
+            now = time.time()
+            self.names()
+            if self.clients or any(c.live for c in self.chats.values()):
+                try:
+                    self.load = await asyncio.get_running_loop().run_in_executor(None, self.beat)
+                    if self.load["state"] != self.told[0] or now - self.told[1] > 20:
+                        self.told = (self.load["state"], now)
+                        self.send({"ev": "load", **self.load})
+                except (OSError, ValueError, IndexError) as e:
+                    print(f"load: {e}", file=sys.stderr, flush=True)
+            if self.clients:
+                try:
+                    p = await asyncio.get_running_loop().run_in_executor(None, self.listening)
+                    if p != self.ports:
+                        self.ports = p
+                        self.send({"ev": "ports", "ports": p})
+                except (OSError, ValueError, IndexError) as e:
+                    print(f"ports: {e}", file=sys.stderr, flush=True)
+            if now - last < 60:
+                continue
+            last, state = now, self.load.get("state", "ok")
+            if now - plan > 600:  # Claude Code chỉ giữ % gói mới nhất; ghi lại để tuần sau còn biết tuần này đã dùng bao nhiêu
+                plan = now
+                try:
+                    await asyncio.create_subprocess_exec(sys.executable, str(Path(__file__).resolve().with_name("idev-cost")), "plan", stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                except OSError as e:
+                    print(f"plan: {e}", file=sys.stderr, flush=True)
+            seen = set().union(*self.clients.values()) if self.clients else set()
+            for c in list(self.chats.values()):
+                if c.state != "idle":
+                    c.save(True)
+                elif c.live and (c.r["id"] not in seen or state != "ok") and now - c.touched > IDLE[state]:
+                    await c.close()
+            for a in self.agents.values():
+                if now - a.used > IDLE[state] and not a.waiting and not any(c.live for c in self.chats.values() if c.r["agent"] == a.name):
+                    a.kill()
+            # Vừa deploy bản mới trong lúc có lượt đang chạy: rảnh rồi thì nhường chỗ, iDev nối lại sau 2 giây.
+            if not self.busy() and not self.ports and not self.logins and version() != VERSION:
+                self.quit()
+            if not self.clients and not self.busy() and now - self.left > IDLE_S and not self.ports:
+                self.quit()
+
+    def quit(self):
+        for c in self.chats.values():
+            c.save(True)
+        for a in self.agents.values():
+            a.kill()
+        SOCK.unlink(missing_ok=True)
+        os._exit(0)
+
+
+async def serve():
+    CHATS.mkdir(parents=True, exist_ok=True)
+    hub = Hub()
+    SOCK.unlink(missing_ok=True)
+    await asyncio.start_unix_server(hub.client, path=str(SOCK), limit=LINE_MAX)
+    for s in (signal.SIGTERM, signal.SIGINT):
+        asyncio.get_running_loop().add_signal_handler(s, hub.quit)
+    await hub.watch()
+
+
+# ------------------------------------------------------------------ nối vào hub
+
+def connect() -> socket.socket | None:
+    s = socket.socket(socket.AF_UNIX)
+    try:
+        s.connect(str(SOCK))
+        return s
+    except OSError:
+        s.close()
+        return None
+
+
+def boot() -> socket.socket:
+    """Bật hub. Sau khi máy khởi động lại, mọi cửa sổ VS Code cùng nối vào một lúc: chỉ một cái được bật, còn lại dùng chung.
+    Không có khoá thì cái sau gỡ hub mà cái trước vừa bật."""
+    BASE.mkdir(parents=True, exist_ok=True)
+    with open(BASE / "hub.lock", "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        return connect() or launch()
+
+
+def launch() -> socket.socket:
+    (BASE / "shim").mkdir(parents=True, exist_ok=True)
+    shim = BASE / "shim/open"
+    if (BASE / "here").exists():  # agent chạy ngay trên máy đang ngồi: `open` thật là đủ
+        shim.unlink(missing_ok=True)
+    else:
+        fallback_open = "/usr/bin/open" if sys.platform == "darwin" else (shutil.which("wslview") or shutil.which("xdg-open") or "/usr/bin/open")
+        shim.write_text(f"#!/bin/sh\n# iDev: trang web và app do agent mở thì hiện ở máy chủ nhà đang ngồi.\ncase \"$1\" in http://*|https://*|*.app|*.app/) {Path(__file__).resolve()} tell \"$1\" && exit 0;; esac\nexec {fallback_open} \"$@\"\n")
+        shim.chmod(0o755)
+    env = {"PATH": ":".join(PATHS), "HOME": str(HOME), "LANG": "en_US.UTF-8", **{k: v for k, v in os.environ.items() if k in ("IDEV_HOME", "IDEV_FAKE_ACP", "WSL_DISTRO_NAME", "WSL_INTEROP")}}
+    if sys.platform == "darwin":
+        plist, gui = BASE / "hub.plist", f"gui/{os.getuid()}"
+        label = LABEL if BASE == HOME / ".idev" else f"{LABEL}.{hashlib.sha256(str(BASE).encode()).hexdigest()[:6]}"
+        plist.write_bytes(plistlib.dumps({"Label": label, "ProgramArguments": [sys.executable, str(Path(__file__).resolve()), "serve"], "RunAtLoad": True, "ProcessType": "Interactive",
+                                          "EnvironmentVariables": env, "StandardOutPath": str(BASE / "hub.log"), "StandardErrorPath": str(BASE / "hub.log")}))
+        subprocess.run(["launchctl", "bootout", f"{gui}/{label}"], capture_output=True)
+        for _ in range(20):
+            p = subprocess.run(["launchctl", "bootstrap", gui, str(plist)], capture_output=True, text=True)
+            if p.returncode == 0:
+                break
+            time.sleep(0.25)
+        else:
+            sys.exit("idev: could not reach this host's desktop session. Someone must be logged in (a locked screen is fine): " + p.stderr.strip())
+    else:
+        # Linux / WSL2: khởi chạy daemon nền tách phiên (không cần launchd)
+        with open(BASE / "hub.log", "ab") as logf:
+            proc = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "serve"], env=env, stdin=subprocess.DEVNULL, stdout=logf, stderr=logf, start_new_session=True)
+        (BASE / "hub.pid").write_text(str(proc.pid))
+    for _ in range(100):
+        s = connect()
+        if s:
+            return s
+        time.sleep(0.1)
+    sys.exit(f"idev: the hub did not start, see {BASE / 'hub.log'}")
+
+
+def fresh():
+    """(socket, tệp đọc, lời chào) của hub đúng bản này. Vừa deploy bản mới thì thay hub, trừ khi có lượt đang chạy."""
+    def meet():
+        s = connect() or boot()
+        f = s.makefile("rb")
+        return s, f, json.loads(f.readline() or b"{}")
+
+    s, f, hello = meet()
+    if hello.get("version") == VERSION:
+        return s, f, hello
+    s.sendall(b'{"id":0,"op":"retire"}\n')
+    back = next((d for d in map(json.loads, f) if d.get("id") == 0), {})
+    s.close()
+    if (back.get("ok") or {}).get("busy"):
+        s, f, hello = meet()
+        return s, f, {**hello, "stale": True}
+    for _ in range(50):
+        time.sleep(0.1)
+        if not SOCK.exists():
+            break
+    return meet()
+
+
+def bridge():
+    s, f, hello = fresh()
+    out = sys.stdout.buffer
+    out.write((json.dumps(hello) + "\n").encode())
+    out.flush()
+
+    def up():
+        for line in sys.stdin.buffer:
+            s.sendall(line)
+        os._exit(0)
+
+    threading.Thread(target=up, daemon=True).start()
+    for line in f:
+        out.write(line)
+        out.flush()
+    os._exit(0)  # hub vừa thay bản; thoát thẳng vì luồng kia còn đang chờ stdin
+
+
+def tell(what: str) -> int:
+    s = connect()
+    if not s:
+        return 1
+    s.settimeout(3)
+    f = s.makefile("rb")
+    s.sendall((json.dumps({"op": "tell", "what": what, "cwd": os.getcwd(), "login": os.environ.get("IDEV_LOGIN")}) + "\n").encode())
+    try:
+        for line in f:
+            d = json.loads(line)
+            if "ok" in d:
+                return 0 if d["ok"] else 1
+    except (OSError, ValueError):
+        pass
+    return 1
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    os.environ["PATH"] = ":".join(PATHS)
+    what = sys.argv[1] if len(sys.argv) > 1 else ""
+    if what == "serve":
+        os.environ["IDEV_HUB"] = "1"
+        asyncio.run(serve())
+    elif what == "bridge":
+        bridge()
+    elif what == "ask":
+        s, f, _ = fresh()
+        s.sendall((json.dumps({**json.loads(sys.stdin.read()), "id": "ask"}) + "\n").encode())
+        for line in f:
+            d = json.loads(line)
+            if d.get("id") == "ask":
+                if "error" in d:
+                    sys.exit("idev: " + d["error"])
+                print(json.dumps(d["ok"], ensure_ascii=False))
+                break
+    elif what == "tell" and len(sys.argv) == 3:
+        sys.exit(tell(sys.argv[2]))
+    else:
+        sys.exit(__doc__)

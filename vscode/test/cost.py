@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+"""Thử phần đếm của idev-cost trên lịch sử nháp, không đụng lịch sử thật: python3 vscode/test/cost.py bin/idev-cost"""
+import json, os, subprocess, sys, tempfile, time
+from pathlib import Path
+
+REAL, bad, NOW = os.path.abspath(sys.argv[1]), 0, time.time()
+RESET = int(NOW // 60 * 60 + 2 * 86400)
+iso = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+line = lambda **d: json.dumps(d, separators=(",", ":"))
+
+
+def check(name, ok, more=""):
+    global bad
+    bad += not ok
+    print(("PASS " if ok else "FAIL ") + name, "" if ok else more)
+
+
+def call(ses, n, home, ago=3600, model="claude-opus-5-6", load=1_000_000, read=0, out=0, where="p"):
+    return line(type="assistant", timestamp=iso(NOW - ago), cwd=f"{home}/{where}", sessionId=ses, message={"id": f"m-{ses}-{n}", "model": model, "usage": {"input_tokens": 0, "cache_creation_input_tokens": load, "cache_read_input_tokens": read, "output_tokens": out}})
+
+
+way = lambda ses, how, provider="anthropic": line(type="api-request-route", provider=provider, credential=how, sessionId=ses)
+
+
+class Mac:
+    def __init__(self, root, name):
+        self.name, self.home = name, root / name
+        self.log = self.home / ".claude/projects/x"
+        self.log.mkdir(parents=True)
+
+    def run(self, *a, say=""):
+        env = {**os.environ, "HOME": str(self.home), "IDEV_HOME": str(self.home / ".idev")}
+        p = subprocess.run([sys.executable, REAL, *a], env=env, input=say, capture_output=True, text=True)
+        if p.returncode:
+            sys.exit(p.stderr)
+        return p.stdout
+
+    def limit(self, pct, ago=60, who="A", scope=None):
+        (self.home / ".claude.json").write_text(json.dumps({"oauthAccount": {"accountUuid": who, "organizationRateLimitTier": "default_claude_max_5x"}, "cachedUsageUtilization": {"accountUuid": who, "fetchedAtMs": (NOW - ago) * 1000,
+            "utilization": {"limits": [{"group": "weekly", "percent_precise": pct, "resets_at": iso(RESET), "scope": scope}]}}}))
+
+
+def everything(tmp, macs, days="0"):
+    for m in macs:
+        (tmp / f"{m.name}.ids").write_text(m.run("ids", m.name, days))
+    macs[0].run("share", *(str(tmp / f"{m.name}.ids") for m in macs))
+    for m in macs:
+        (tmp / f"{m.name}.out").write_text(m.run("report", m.name, days, say=(tmp / f"{m.name}.ids.drop").read_text()))
+    return json.loads(macs[0].run("merge", "", "--json", *(str(tmp / f"{m.name}.out") for m in macs)))
+
+
+with tempfile.TemporaryDirectory(dir=Path.home() / ".idev", prefix="thu-") as t:  # không để ở /tmp, vì idev-cost gộp thư mục tạm lại
+    t = Path(t).resolve()
+    a, b = Mac(t, "a"), Mac(t, "b")
+    put = lambda m, f, *rows: (m.log / f).write_text("\n".join(rows) + "\n")
+    put(a, "1.jsonl", way("s1", "login"), call("s1", 1, a.home), call("s1", 1, a.home, out=0), call("s1", 2, a.home))
+    put(a, "2.jsonl", way("s2", "key"), call("s2", 1, a.home))
+    put(a, "3.jsonl", way("s3", "login"), way("s3", "key"), call("s3", 1, a.home))
+    put(a, "4.jsonl", way("s4", "token", "customEndpoint"), call("s4", 1, a.home, model="qwen4-35b"))
+    put(a, "5.jsonl", way("s5", "none"), call("s5", 1, a.home))
+    put(b, "1.jsonl", way("s1", "login"), call("s1", 1, a.home), call("s1", 2, a.home))  # phiên của máy a, chép sang máy b
+    put(b, "6.jsonl", way("s6", "login"), call("s6", 1, b.home, where="q"))
+    a.limit(40, ago=60)
+    b.limit(30, ago=9000)
+    o = everything(t, [a, b])
+    cost = {}
+    for c in o["cells"]:
+        x = cost.setdefault(c[14], [0, 0, 0])
+        x[0] += c[6]; x[1] += c[11]; x[2] += c[15] or 0
+    check("a call written on two lines counts once, a session copied to another Mac too", cost["plan"][0] == 4, cost)
+    check("only an API key is billed in USD", cost["api"][:2] == [1, 5.0] and cost["api"][2] == 0, cost)
+    check("a session signed in both ways is kept apart", cost["either"][0] == 1 and cost["either"][2] == 0, cost)
+    check("a model of your own has tokens and no price", cost["own"][:2] == [1, 0], cost)
+    check("a session that does not say counts as the plan the Mac is on", "s5" in [s["id"] for s in o["sessions"] if s["pay"] == "plan"])
+    check("the newest reading of any Mac is the limit", o["limits"][0]["pct"] == 40 and o["limits"][0]["tier"] == "Max 5x", o["limits"])
+    check("project shares add up to the measured limit", abs(cost["plan"][2] - 40) < 0.01, cost)
+    q = next(p for p in o["projects"] if p["name"].endswith("q"))
+    check("each project gets its part", abs(q["plan"] - 10) < 0.01, q)
+
+    with open(a.log / "1.jsonl", "a") as f:
+        f.write(call("s1", 3, a.home, ago=30) + "\n" + call("s1", 4, a.home, ago=20)[:80])
+    o = everything(t, [a, b])
+    check("new lines are read, a half written one waits", sum(c[6] for c in o["cells"] if c[14] == "plan") == 5)
+    a.limit(50, ago=10)
+    a.run("plan")
+    n = a.run("ids", "a", "0")
+    check("readings of the limit are kept", len(json.loads(n)["plan"]) == 1 and json.loads(n)["plan"][0][6] == 50, n[:300])
+
+    c = Mac(t, "c")
+    c.limit(20)
+    put(c, "1.jsonl", way("l", "login"), *(call("l", n, c.home, ago=9000 - n * 10, load=1000, read=200_000, out=500) for n in range(40)))
+    (c.log / "s/subagents").mkdir(parents=True)
+    put(c, "s/subagents/2.jsonl", *(call("l", 100 + n, c.home, load=50_000, out=2000) for n in range(20)))
+    o = everything(t, [c])
+    kinds = {f["kind"]: f for f in o["findings"]}
+    check("long sessions and large subagents are found", {"long", "helpers"} <= set(kinds), list(kinds))
+    check("savings are given in the unit it is paid in", kinds["helpers"]["pay"] == "plan" and 0 < kinds["helpers"]["plan"] < 20, kinds.get("helpers"))
+    put(c, "1.jsonl", way("l", "login"))
+    (c.home / ".claude.json").unlink()
+    x = Mac(t, "d")
+    put(x, "1.jsonl", call("z", 1, x.home))
+    o = everything(t, [x])
+    check("without a plan it is USD", o["cells"][0][14] == "api" and not o["limits"], o["cells"])
+print("all good" if not bad else f"{bad} failed")
+sys.exit(bad)
