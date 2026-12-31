@@ -1501,5 +1501,13 @@
 "This looks like design, debugging or review. A larger model is less likely to need a second try.":"ดูเหมือนเป็นงานออกแบบ ดีบัก หรือรีวิว โมเดลที่ใหญ่กว่ามีโอกาสต้องทำซ้ำน้อยกว่า",
 "This looks like a small, clear change. Sonnet uses less of your limit.":"ดูเหมือนเป็นการแก้ไขเล็กๆ ที่ชัดเจน Sonnet ใช้ขีดจำกัดของคุณน้อยกว่า",
 "This looks like reading and explaining. Sonnet uses less of your limit.":"ดูเหมือนเป็นการอ่านและอธิบาย Sonnet ใช้ขีดจำกัดของคุณน้อยกว่า",
-"At API prices":"คิดตามราคา API"
+"At API prices":"คิดตามราคา API",
+"This session holds {0} tokens, and Claude has to load them all again after the break. For a new topic, a new session uses less of your limit.":"เซสชันนี้มี {0} โทเคน และหลังจากหยุดพัก Claude ต้องโหลดทั้งหมดใหม่ ถ้าเป็นเรื่องใหม่ เซสชันใหม่จะใช้ขีดจำกัดของคุณน้อยกว่า",
+"Keep Going":"ทำต่อที่นี่",
+"ON ({0} tokens)":"เปิด ({0} โทเคน)",
+"Continue in New Session":"ทำต่อในเซสชันใหม่",
+"Opens a new session that starts with a short summary of this one. This one stays as it is.":"เปิดเซสชันใหม่ที่เริ่มด้วยสรุปสั้นๆ ของเซสชันนี้ เซสชันนี้ยังอยู่เหมือนเดิม",
+"kept for the summary":"เผื่อไว้สำหรับสรุป",
+"ON · {0} tokens":"เปิด · {0} โทเคน",
+"Claude reads the whole session again at every step. It sums it up shortly before this size: smaller costs less, larger keeps more detail.":"Claude อ่านทั้งเซสชันซ้ำทุกขั้นตอน และจะสรุปเองเมื่อใกล้ถึงขนาดนี้ ขนาดเล็กใช้น้อยกว่า ขนาดใหญ่เก็บรายละเอียดได้มากกว่า"
 }

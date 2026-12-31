@@ -1501,5 +1501,13 @@
 "This looks like design, debugging or review. A larger model is less likely to need a second try.":"Có vẻ là việc thiết kế, gỡ lỗi hoặc soát lại. Model lớn hơn ít khi phải làm lại lần hai.",
 "This looks like a small, clear change. Sonnet uses less of your limit.":"Có vẻ là một thay đổi nhỏ và rõ. Sonnet tốn ít giới hạn của bạn hơn.",
 "This looks like reading and explaining. Sonnet uses less of your limit.":"Có vẻ là việc đọc và giải thích. Sonnet tốn ít giới hạn của bạn hơn.",
-"At API prices":"Theo giá API"
+"At API prices":"Theo giá API",
+"This session holds {0} tokens, and Claude has to load them all again after the break. For a new topic, a new session uses less of your limit.":"Phiên này chứa {0} token, và sau quãng nghỉ Claude phải nạp lại tất cả. Nếu sang chủ đề mới, mở phiên mới sẽ tốn ít giới hạn hơn.",
+"Keep Going":"Làm tiếp ở đây",
+"ON ({0} tokens)":"BẬT ({0} token)",
+"Continue in New Session":"Tiếp tục ở phiên mới",
+"Opens a new session that starts with a short summary of this one. This one stays as it is.":"Mở một phiên mới, bắt đầu bằng bản tóm tắt ngắn của phiên này. Phiên này giữ nguyên.",
+"kept for the summary":"chừa để viết tóm tắt",
+"ON · {0} tokens":"BẬT · {0} token",
+"Claude reads the whole session again at every step. It sums it up shortly before this size: smaller costs less, larger keeps more detail.":"Mỗi bước Claude đều đọc lại cả phiên. Gần tới cỡ này nó sẽ tự tóm tắt: nhỏ thì đỡ tốn, lớn thì giữ được nhiều chi tiết hơn."
 }

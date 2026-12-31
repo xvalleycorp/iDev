@@ -5,7 +5,7 @@
   "set.language.auto": "Ikuti rencana, spesifikasi, atau dokumen tiap proyek.",
   "set.path": "Path ke perintah idev. Biarkan kosong untuk deteksi otomatis (macOS Homebrew/local, Linux ~/.idev/bin/idev, atau WSL2 di Windows).",
   "set.wslDistro": "Hanya Windows: nama distribusi WSL2 tempat idev diinstal (mis. Ubuntu). Biarkan kosong untuk memakai distribusi WSL bawaan.",
-  "set.suggestModel": "Sebelum pesan pertama sesi Claude Code, sarankan model yang cocok untuk pekerjaannya. iDev hanya melihat beberapa kata dari pesan Anda di komputer ini dan tidak bertanya kepada AI.",
+  "set.suggestModel": "Sebelum pesan pertama sesi Claude Code, sarankan model yang cocok untuk pekerjaannya. iDev hanya melihat beberapa kata dari pesan Anda di komputer ini dan tidak bertanya kepada AI. Saat Anda kembali ke sesi panjang setelah lebih dari satu jam, sarankan sesi baru.",
   "set.refreshSeconds": "Jeda dalam detik antar pembaruan saat panel iDev terbuka atau ada tugas berjalan.",
   "set.forwardPorts": "Teruskan server web yang dijalankan agen atau terminal iDev di host jarak jauh ke port localhost yang sama di komputer ini.",
   "view.sessions": "Proyek",

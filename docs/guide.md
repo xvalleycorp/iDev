@@ -177,6 +177,11 @@ Two sessions in one project change the same files. For work that should stay apa
 
 The ring shows how full the context is. Click it to see what takes the space: system, memory files, messages, tools. There you can compact now, with a note on what to keep, and choose when AutoCompact starts, for the host or for this session only.
 
+- **Claude Code** reads the whole session again at every step, so a long session makes each step cost more. iDev sets a size, 200k tokens at first, and Claude Code sums the session up shortly before it, even in the middle of a turn. Smaller costs less, larger keeps more detail. The ring counts against this size. A size you choose for the host also goes into Claude Code's own settings there, so sessions in a terminal follow it. Until you choose one, iDev uses its size in its own sessions only.
+- **Antigravity and Codex** start at a percentage of the model's context.
+- **Continue in New Session** opens a session with the same agent, model and mode. A short summary goes along with your first message: how the old session began, its last exchanges and the files it changed. iDev takes it from the history and asks no AI. The old session stays as it is.
+- When you come back to a Claude Code session of 100k tokens or more after over an hour, iDev suggests a new one, because Claude has to load everything again. Turn it off with `idev.suggestModel`.
+
 ### After a restart or a lost connection
 
 Tabs reconnect by themselves, or press **Reconnect**. A message you wrote while offline is sent once the connection is back, and only once. If a turn was cut off, press **Resume** to let the agent carry on.
@@ -387,7 +392,7 @@ A Mac used as a host must have someone signed in; a locked screen is fine. It sh
 | `idev.wslDistro` | empty | Windows: the WSL2 distribution with `idev` |
 | `idev.displayLanguage` | `auto` | Language of iDev itself: panels, pages and messages. `auto` follows VS Code; or choose `en`, `vi`, `zh-cn`, `zh-tw`, `ja`, `ko`, `th`, `id`, `es`, `pt-br`, `fr`, `de`. Changes at once. Command names in menus and the Settings page follow the display language of VS Code |
 | `idev.language` | `auto` | Language of what agents write for you: challenges, sweeps, reviews, reports, answers, cost and security analyses. `auto` follows each project's documents; or choose one of the languages above. Applies to new runs. Plans, specs, code and chats keep their own language. On the command line: `IDEV_LANGUAGE=vi idev …` |
-| `idev.suggestModel` | `true` | Suggest a model before the first message of a Claude Code session |
+| `idev.suggestModel` | `true` | Suggest a model before the first message of a Claude Code session, and a new session when you come back to a long one after more than an hour |
 | `idev.refreshSeconds` | `30` | Seconds between updates |
 | `idev.forwardPorts` | `true` | Bring web servers of other hosts to `localhost` |
 

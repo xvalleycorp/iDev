@@ -5,7 +5,7 @@
   "set.language.auto": "Theo plan, spec hoặc tài liệu của từng dự án.",
   "set.path": "Đường dẫn tới lệnh idev. Để trống thì tự tìm (macOS: Homebrew hoặc local, Linux: ~/.idev/bin/idev, Windows: trong WSL2).",
   "set.wslDistro": "Chỉ dành cho Windows: tên bản phân phối WSL2 có cài idev (ví dụ Ubuntu). Để trống thì dùng bản WSL mặc định.",
-  "set.suggestModel": "Trước tin đầu tiên của phiên Claude Code, gợi ý model hợp với việc. iDev xét vài từ trong tin ngay trên máy này và không hỏi AI.",
+  "set.suggestModel": "Trước tin đầu tiên của phiên Claude Code, gợi ý model hợp với việc. iDev xét vài từ trong tin ngay trên máy này và không hỏi AI. Khi bạn quay lại một phiên dài sau hơn một giờ, gợi ý mở phiên mới.",
   "set.refreshSeconds": "Số giây giữa hai lần cập nhật khi bảng iDev đang mở hoặc có task đang chạy.",
   "set.forwardPorts": "Chuyển web server do agent hoặc terminal của iDev mở trên máy khác về đúng cổng localhost đó trên máy này.",
   "view.sessions": "Dự án",

@@ -87,7 +87,7 @@ NEW = """export async function onPaymentEvent(event: PaymentEvent) {
 tool = lambda kind, title, **m: {"t": "tool", "kind": kind, "title": title, "status": "completed", "diffs": [], "at": [], "input": "", "out": "", **m}
 OPEN = {"chat": mine(CHATS, "build-server")[0], "usage": {"used": 84200, "size": 200000}, "state": "idle", "queue": [], "asks": [], "steer": True, "commands": [], "hybrid": True, "cut": False,
         "agents": [{"id": "claude", "name": "Claude Code", "ready": True}, {"id": "agy", "name": "Antigravity", "ready": True}, {"id": "codex", "name": "Codex", "ready": True}],
-        "autocompact": {"enabled": True, "threshold": 85, "scope": "host"},
+        "autocompact": {"enabled": True, "threshold": 85, "limit": 200000, "scope": "host"},
         "options": [pick("mode", "Mode", "acceptEdits", ("acceptEdits", "Accept edits")), pick("model", "Model", "opus", ("opus", "Opus")), pick("effort", "Effort", "high", ("high", "High"))],
         "events": [
             {"t": "user", "text": "The payment provider sometimes sends the same webhook twice. Make sure an order is never credited twice."},
@@ -98,7 +98,7 @@ OPEN = {"chat": mine(CHATS, "build-server")[0], "usage": {"used": 84200, "size":
             {"t": "say", "text": "Repeated webhooks are now ignored. The new test in `test/webhook.test.ts:41` sends the same event twice at once and expects one credit. It fails without the change."},
         ]}
 part = lambda i, label, n, detail="": {"id": i, "label": label, "tokens": n, "color": i, "detail": detail}
-CONTEXT = {"used": 84200, "size": 200000, "pct": 42.1, "exact": True, "agent": "claude", "model": "Opus", "buffer": 30000, "free": 85800, "compactions": 0, "autocompact": {"enabled": True, "threshold": 85, "scope": "host", "claudeSynced": True},
+CONTEXT = {"used": 84200, "size": 200000, "pct": 42.1, "exact": True, "agent": "claude", "model": "Opus", "max": 1000000, "buffer": 33000, "free": 82800, "compactions": 0, "autocompact": {"enabled": True, "threshold": 85, "limit": 200000, "scope": "host", "claudeSynced": True},
            "categories": [part("system", "System & tools", 36000), part("memory", "Memory & rules", 8200, "3 files"), part("messages", "Messages", 22000, "12 turns"), part("tools", "Tool calls & outputs", 18000, "19 calls")],
            "memoryFiles": [{"name": "CLAUDE.md", "tokens": 3400}, {"name": "AGENTS.md", "tokens": 3100}, {"name": ".claude/rules/api.md", "tokens": 1700}]}
 

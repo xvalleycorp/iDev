@@ -1501,5 +1501,13 @@
 "This looks like design, debugging or review. A larger model is less likely to need a second try.":"Ini tampaknya pekerjaan desain, debugging, atau tinjauan. Model yang lebih besar lebih jarang perlu mengulang.",
 "This looks like a small, clear change. Sonnet uses less of your limit.":"Ini tampaknya perubahan kecil dan jelas. Sonnet memakai lebih sedikit batas Anda.",
 "This looks like reading and explaining. Sonnet uses less of your limit.":"Ini tampaknya membaca dan menjelaskan. Sonnet memakai lebih sedikit batas Anda.",
-"At API prices":"Menurut harga API"
+"At API prices":"Menurut harga API",
+"This session holds {0} tokens, and Claude has to load them all again after the break. For a new topic, a new session uses less of your limit.":"Sesi ini berisi {0} token, dan setelah jeda Claude harus memuat semuanya lagi. Untuk topik baru, sesi baru memakai lebih sedikit batas Anda.",
+"Keep Going":"Lanjutkan di Sini",
+"ON ({0} tokens)":"AKTIF ({0} token)",
+"Continue in New Session":"Lanjutkan di Sesi Baru",
+"Opens a new session that starts with a short summary of this one. This one stays as it is.":"Membuka sesi baru yang dimulai dengan ringkasan singkat sesi ini. Sesi ini tetap seperti semula.",
+"kept for the summary":"disisakan untuk ringkasan",
+"ON · {0} tokens":"AKTIF · {0} token",
+"Claude reads the whole session again at every step. It sums it up shortly before this size: smaller costs less, larger keeps more detail.":"Claude membaca ulang seluruh sesi di setiap langkah. Sesi diringkas sesaat sebelum ukuran ini: lebih kecil lebih hemat, lebih besar menyimpan lebih banyak detail."
 }

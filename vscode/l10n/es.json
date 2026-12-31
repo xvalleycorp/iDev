@@ -1501,5 +1501,13 @@
 "This looks like design, debugging or review. A larger model is less likely to need a second try.":"Parece diseño, depuración o revisión. Con un modelo más grande es menos probable que haga falta un segundo intento.",
 "This looks like a small, clear change. Sonnet uses less of your limit.":"Parece un cambio pequeño y claro. Sonnet consume menos de tu límite.",
 "This looks like reading and explaining. Sonnet uses less of your limit.":"Parece lectura y explicación. Sonnet consume menos de tu límite.",
-"At API prices":"A precios de API"
+"At API prices":"A precios de API",
+"This session holds {0} tokens, and Claude has to load them all again after the break. For a new topic, a new session uses less of your limit.":"Esta sesión tiene {0} tokens y, tras la pausa, Claude tiene que volver a cargarlos todos. Para un tema nuevo, una sesión nueva consume menos de tu límite.",
+"Keep Going":"Seguir aquí",
+"ON ({0} tokens)":"ACTIVADO ({0} tokens)",
+"Continue in New Session":"Continuar en una sesión nueva",
+"Opens a new session that starts with a short summary of this one. This one stays as it is.":"Abre una sesión nueva que empieza con un breve resumen de esta. Esta se queda como está.",
+"kept for the summary":"reservado para el resumen",
+"ON · {0} tokens":"ACTIVADO · {0} tokens",
+"Claude reads the whole session again at every step. It sums it up shortly before this size: smaller costs less, larger keeps more detail.":"Claude vuelve a leer toda la sesión en cada paso. La resume poco antes de este tamaño: más pequeño consume menos, más grande conserva más detalle."
 }

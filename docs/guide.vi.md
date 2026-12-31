@@ -177,6 +177,11 @@ Hai phiên trong cùng dự án sửa chung một bản mã. Việc cần tách 
 
 Vòng tròn cho biết context đã đầy bao nhiêu. Bấm vào để xem thứ gì chiếm chỗ: hệ thống, tệp ghi nhớ, tin nhắn, công cụ. Ở đó bạn nén ngay được, kèm ghi chú cần giữ lại gì, và chọn lúc nào AutoCompact chạy, cho cả máy hoặc riêng phiên này.
 
+- **Claude Code** đọc lại cả phiên ở mỗi bước, nên phiên càng dài thì mỗi bước càng tốn. iDev đặt sẵn một cỡ, ban đầu là 200k token, và Claude Code tự tóm tắt phiên khi gần tới cỡ đó, kể cả giữa lượt. Nhỏ thì đỡ tốn, lớn thì giữ được nhiều chi tiết hơn. Vòng tròn tính theo cỡ này. Cỡ bạn chọn cho cả máy cũng được ghi vào cấu hình của Claude Code trên máy đó, nên phiên trong terminal cũng theo. Khi bạn chưa chọn, iDev chỉ áp cỡ của nó cho phiên mở trong iDev.
+- **Antigravity và Codex** nén theo phần trăm context của model.
+- **Tiếp tục ở phiên mới** mở một phiên cùng agent, model và chế độ. Một bản tóm tắt ngắn đi kèm tin đầu tiên của bạn: phiên cũ bắt đầu từ việc gì, vài lượt trao đổi cuối và các tệp đã sửa. iDev lấy từ lịch sử, không hỏi AI. Phiên cũ giữ nguyên.
+- Khi bạn quay lại một phiên Claude Code từ 100k token trở lên sau hơn một giờ, iDev gợi ý mở phiên mới, vì Claude phải nạp lại tất cả. Tắt bằng `idev.suggestModel`.
+
 ### Sau khi khởi động lại hoặc rớt mạng
 
 Các tab tự nối lại, hoặc bấm **Reconnect**. Tin bạn viết lúc mất kết nối được gửi khi nối xong, và chỉ gửi một lần. Lượt nào bị cắt ngang thì bấm **Resume** để agent làm tiếp.
@@ -387,7 +392,7 @@ Máy Mac dùng làm host phải có người đăng nhập sẵn, khoá màn hì
 | `idev.wslDistro` | trống | Windows: bản WSL2 có cài `idev` |
 | `idev.displayLanguage` | `auto` | Ngôn ngữ của chính iDev: bảng, trang và thông báo. `auto` theo VS Code; hoặc chọn `en`, `vi`, `zh-cn`, `zh-tw`, `ja`, `ko`, `th`, `id`, `es`, `pt-br`, `fr`, `de`. Có tác dụng ngay. Tên lệnh trong menu và trang Settings theo ngôn ngữ hiển thị của VS Code |
 | `idev.language` | `auto` | Ngôn ngữ của những gì AI viết cho bạn đọc: Challenge, Sweep, Review, báo cáo, câu trả lời, phân tích chi phí và bảo mật. `auto` theo tài liệu của từng dự án; hoặc chọn một trong các ngôn ngữ ở trên. Có tác dụng từ lần chạy sau. Plan, spec, mã nguồn và chat giữ ngôn ngữ của chúng. Trên dòng lệnh: `IDEV_LANGUAGE=vi idev …` |
-| `idev.suggestModel` | `true` | Gợi ý model trước tin đầu tiên của phiên Claude Code |
+| `idev.suggestModel` | `true` | Gợi ý model trước tin đầu tiên của phiên Claude Code, và gợi ý phiên mới khi quay lại một phiên dài sau hơn một giờ |
 | `idev.refreshSeconds` | `30` | Số giây giữa hai lần cập nhật |
 | `idev.forwardPorts` | `true` | Đưa web server ở máy khác về `localhost` |
 

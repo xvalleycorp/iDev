@@ -5,7 +5,7 @@
   "set.language.auto": "Seguir el plan, la especificación o los documentos de cada proyecto.",
   "set.path": "Ruta al comando idev. Déjalo vacío para detectarlo automáticamente (Homebrew/local en macOS, ~/.idev/bin/idev en Linux o WSL2 en Windows).",
   "set.wslDistro": "Solo Windows: nombre de la distribución WSL2 donde está instalado idev (p. ej., Ubuntu). Déjalo vacío para usar la distribución predeterminada de WSL.",
-  "set.suggestModel": "Antes del primer mensaje de una sesión de Claude Code, sugerir un modelo adecuado para el trabajo. iDev mira unas pocas palabras de tu mensaje en este equipo y no consulta a ninguna IA.",
+  "set.suggestModel": "Antes del primer mensaje de una sesión de Claude Code, sugerir un modelo adecuado para el trabajo. iDev mira unas pocas palabras de tu mensaje en este equipo y no consulta a ninguna IA. Cuando vuelves a una sesión larga después de más de una hora, sugerir una nueva.",
   "set.refreshSeconds": "Segundos entre actualizaciones mientras el panel de iDev está abierto o hay una tarea en ejecución.",
   "set.forwardPorts": "Reenviar los servidores web iniciados por agentes o terminales de iDev en un host remoto al mismo puerto localhost de este equipo.",
   "view.sessions": "Proyectos",

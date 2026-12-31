@@ -44,6 +44,9 @@ BASE = Path(os.environ.get("IDEV_HOME") or HOME / ".idev")
 SOCK, CHATS, LABEL = BASE / "hub.sock", BASE / "chats", "vn.idev.hub"
 AUTOCOMPACT_FILE = BASE / "autocompact.json"
 DEFAULT_CTX_SIZE = {"claude": 200_000, "agy": 1_000_000, "codex": 200_000}
+# Claude Code đọc lại cả cuộc trò chuyện ở mỗi bước, nên phiên càng dài thì mỗi bước càng tốn. Nó tự tóm tắt theo số token, mặc định 400k
+# với model 1M. Mô phỏng trên 485 phiên thật (tháng 1/2027): 200k tốn ít nhất hoặc gần ít nhất trên cả ba máy; 100k thì có máy lỗ, vì tóm tắt cũng tốn.
+CLAUDE_LIMIT, CLAUDE_KEEPS = 200_000, 33_000  # KEEPS: phần Claude Code để trống để viết bản tóm tắt, theo /context
 
 
 def _clamp_threshold(v) -> int:
@@ -54,67 +57,60 @@ def _clamp_threshold(v) -> int:
     return max(50, min(95, n))
 
 
+def _clamp_limit(v) -> int:
+    return max(100_000, min(1_000_000, int(v))) if isinstance(v, (int, float)) and not isinstance(v, bool) else CLAUDE_LIMIT
+
+
+def _own(f: Path) -> dict:
+    try:
+        d = json.loads(f.read_text())
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
 def read_autocompact() -> dict:
-    """Đọc cấu hình AutoCompact cấp máy (~/.idev/autocompact.json), đối chiếu thêm ~/.claude/settings.json nếu chưa ghi."""
-    enabled, threshold = True, 85
-    claude_synced = False
-    if not os.environ.get("IDEV_HOME"):
-        cs = HOME / ".claude/settings.json"
-        if cs.exists():
-            try:
-                cd = json.loads(cs.read_text())
-                if isinstance(cd.get("autoCompactEnabled"), bool):
-                    enabled = cd["autoCompactEnabled"]
-                    claude_synced = True
-                pct = (cd.get("env") or {}).get("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE")
-                if pct is not None:
-                    threshold = _clamp_threshold(pct)
-                    claude_synced = True
-            except Exception:
-                pass
-    if AUTOCOMPACT_FILE.exists():
-        try:
-            d = json.loads(AUTOCOMPACT_FILE.read_text())
-            if isinstance(d.get("enabled"), bool):
-                enabled = d["enabled"]
-            if d.get("threshold") is not None:
-                threshold = _clamp_threshold(d["threshold"])
-        except Exception:
-            pass
-    return {"enabled": enabled, "threshold": threshold, "claudeSynced": claude_synced or (not os.environ.get("IDEV_HOME") and (HOME / ".claude").is_dir())}
+    """Khi nào thì nén, cấp máy: threshold (%) cho Antigravity và Codex, limit (token) cho Claude Code. Chủ chưa chọn trong iDev thì theo ~/.claude/settings.json."""
+    synced = not os.environ.get("IDEV_HOME") and (HOME / ".claude").is_dir()
+    theirs = _own(HOME / ".claude/settings.json").get("autoCompactWindow") if synced else None
+    d = {k: v for f, names in ((HOME / ".claude/settings.json" if synced else BASE / "none", {"autoCompactEnabled": "enabled", "autoCompactWindow": "limit"}), (AUTOCOMPACT_FILE, {"enabled": "enabled", "threshold": "threshold", "limit": "limit"}))
+         for name, k in names.items() if (v := _own(f).get(name)) is not None}
+    limit = _clamp_limit(d.get("limit"))
+    return {"enabled": d["enabled"] if isinstance(d.get("enabled"), bool) else True, "threshold": _clamp_threshold(d.get("threshold", 85)), "limit": limit, "claudeSynced": theirs == limit}
 
 
-def write_autocompact(enabled: bool, threshold: int) -> dict:
-    """Lưu cấu hình AutoCompact cho máy và đồng bộ với ~/.claude/settings.json nếu có."""
-    threshold = _clamp_threshold(threshold)
-    enabled = bool(enabled)
+def write_autocompact(enabled: bool, threshold: int, limit: int | None = None) -> dict:
+    """Lưu cho cả máy. limit chỉ có khi chủ chỉnh ở phiên Claude Code; khi đó ghi cả vào ~/.claude/settings.json, để Claude Code trong terminal cũng theo."""
+    was, synced = _own(AUTOCOMPACT_FILE), not os.environ.get("IDEV_HOME") and (HOME / ".claude").is_dir()
+    now = {**was, "enabled": bool(enabled), "threshold": _clamp_threshold(threshold), **({"limit": _clamp_limit(limit)} if limit is not None else {})}
     BASE.mkdir(parents=True, exist_ok=True)
     tmp = AUTOCOMPACT_FILE.with_name(AUTOCOMPACT_FILE.name + ".tmp")
-    tmp.write_text(json.dumps({"enabled": enabled, "threshold": threshold}, ensure_ascii=False))
+    tmp.write_text(json.dumps(now))
     tmp.replace(AUTOCOMPACT_FILE)
-    claude_synced = False
-    if not os.environ.get("IDEV_HOME") and (HOME / ".claude").is_dir():
-        cs = HOME / ".claude/settings.json"
+    f = HOME / ".claude/settings.json"
+    cd = _own(f)
+    if synced and (cd or not f.exists()):  # tệp có mà không đọc được thì đừng đè
+        cd["autoCompactEnabled"] = now["enabled"]
+        if limit is not None:
+            cd["autoCompactWindow"] = now["limit"]
+        # iDev từ 0.10.6 ghi biến này. Với model 1M nó làm Claude Code bỏ mức 400k mặc định và chờ gần đầy 1M mới nén: chỉ gỡ đúng giá trị iDev đã ghi.
+        env = cd.get("env")
+        if isinstance(env, dict) and was.get("threshold") is not None and env.get("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE") == str(_clamp_threshold(was["threshold"])):
+            del env["CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"]
+            if not env:
+                del cd["env"]
         try:
-            cd = json.loads(cs.read_text()) if cs.exists() else {}
-            if isinstance(cd, dict):
-                cd["autoCompactEnabled"] = enabled
-                env = dict(cd.get("env") or {}) if isinstance(cd.get("env"), dict) else {}
-                if enabled:
-                    env["CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"] = str(threshold)
-                else:
-                    env.pop("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE", None)
-                if env:
-                    cd["env"] = env
-                elif "env" in cd:
-                    del cd["env"]
-                ctmp = cs.with_name(cs.name + ".tmp")
-                ctmp.write_text(json.dumps(cd, indent=2, ensure_ascii=False) + "\n")
-                ctmp.replace(cs)
-                claude_synced = True
-        except Exception:
+            tmp = f.with_name(f.name + ".tmp")
+            tmp.write_text(json.dumps(cd, indent=2, ensure_ascii=False) + "\n")
+            tmp.replace(f)
+        except OSError:
             pass
-    return {"enabled": enabled, "threshold": threshold, "claudeSynced": claude_synced}
+    return read_autocompact()
+
+
+def squeezed(e: dict) -> bool:
+    """Sự kiện này là một lần nén: do iDev bảo, hay Claude Code tự làm."""
+    return e.get("t") == "note" and "compacted" in (e.get("text") or "").lower() or e.get("t") == "tool" and e.get("title") == "Compact conversation" and e.get("status") == "completed"
 
 
 def _est_tokens(s) -> int:
@@ -316,7 +312,7 @@ class Chat:
         self.paused = bool(self.queue)
         self.options, self.commands, self.usage = r.get("options") or [], [], r.get("usage") or {}
         self.tools = {e["id"]: i for i, e in enumerate(self.events) if e["t"] == "tool"}
-        self.lock, self.loading, self.turning, self.touched = asyncio.Lock(), False, False, time.time()
+        self.lock, self.loading, self.turning, self.stale, self.touched = asyncio.Lock(), False, False, False, time.time()
         if r.get("cut"):  # máy hay hub tắt giữa lượt: nói rõ, và để chủ bấm Resume
             self.settle()
             if not self.events or not (self.events[-1].get("text") or "").startswith("This turn was cut off"):  # cả lời cũ
@@ -335,18 +331,31 @@ class Chat:
         return {**{k: self.r.get(k) for k in ("id", "agent", "project", "path", "title", "created", "updated", "star", "hybrid")}, "project": self.hub.names().get(self.r["path"], self.r["project"]), "state": self.state, "live": self.live, "cut": self.cut}
 
     def full(self) -> dict:
-        return {"chat": self.brief(), "events": self.events, "options": self.options, "commands": self.commands, "usage": self.usage,
+        return {"chat": self.brief(), "events": self.events, "options": self.options, "commands": self.commands, "usage": self.gauge(),
                 "asks": [a["show"] for a in self.asks], "queue": self.waiting(), "steer": self.agent.steers, "cut": self.cut, "guess": self.r.get("guess") or "",
                 "hybrid": bool(self.r.get("hybrid")), "agents": installed_agents(), "autocompact": self.autocompact_config()}
 
     def autocompact_config(self) -> dict:
-        host_cfg = read_autocompact()
-        ov = self.r.get("autocompact")
-        if isinstance(ov, dict) and isinstance(ov.get("enabled"), bool):
-            return {"enabled": ov["enabled"], "threshold": _clamp_threshold(ov.get("threshold", host_cfg["threshold"])),
-                    "scope": "session", "claudeSynced": False, "host": host_cfg}
-        return {"enabled": host_cfg["enabled"], "threshold": host_cfg["threshold"],
-                "scope": "host", "claudeSynced": host_cfg["claudeSynced"], "host": host_cfg}
+        host, ov = read_autocompact(), self.r.get("autocompact")
+        own = isinstance(ov, dict) and isinstance(ov.get("enabled"), bool)
+        got = {**host, **({"enabled": ov["enabled"], "threshold": _clamp_threshold(ov.get("threshold", host["threshold"])), "limit": _clamp_limit(ov.get("limit", host["limit"])), "claudeSynced": False} if own else {}),
+               "scope": "session" if own else "host", "host": host}
+        if self.r["agent"] != "claude":  # phần trăm là của iDev, không liên quan cấu hình Claude Code
+            del got["limit"]
+            got["claudeSynced"] = False
+        return got
+
+    def gauge(self) -> dict:
+        """Đã dùng bao nhiêu so với mức sẽ nén, chứ không so với cửa sổ của model: 150k trên 1M trông như còn rất rộng, mà thật ra sắp nén."""
+        ac, u = self.autocompact_config(), self.usage
+        return {**u, "size": min(u["size"], ac["limit"]), "max": u["size"]} if u.get("size") and ac["enabled"] and "limit" in ac else u
+
+    def opening(self) -> dict:
+        """Mức nén đi theo từng phiên, nên không phải đổi cấu hình Claude Code của máy; Claude Code tự nén, kể cả giữa lượt."""
+        ac = self.autocompact_config()
+        if "limit" not in ac:
+            return {}
+        return {"_meta": {"claudeCode": {"options": {"extraArgs": {"autocompact": str(ac["limit"])}} if ac["enabled"] else {"settings": {"autoCompactEnabled": False}}}}}
 
     def context_stats(self) -> dict:
         """Thống kê chi tiết ngữ cảnh phiên chat (tương tự /context của Claude Code)."""
@@ -391,10 +400,10 @@ class Chat:
                 continue
 
         # 2. Sự kiện hội thoại kể từ lần compact gần nhất
-        compactions = sum(1 for e in self.events if e.get("t") == "note" and "compacted" in (e.get("text") or "").lower())
+        compactions = sum(map(squeezed, self.events))
         last_compact = -1
         for idx, e in enumerate(self.events):
-            if e.get("t") == "note" and "compacted" in (e.get("text") or "").lower():
+            if squeezed(e):
                 last_compact = idx
         active = self.events[last_compact + 1:] if last_compact >= 0 else self.events
         user_tok = say_tok = think_tok = tool_tok = 0
@@ -419,7 +428,8 @@ class Chat:
 
         # 3. Đối chiếu với số đo thực từ ACP (nếu đã có)
         raw_used = int(self.usage.get("used") or 0)
-        raw_size = int(self.usage.get("size") or 0)
+        raw_size = int(self.gauge().get("size") or 0)
+        raw_max = int(self.usage.get("size") or 0)
         exact = raw_size > 0 and raw_used > 0
         size = raw_size or DEFAULT_CTX_SIZE.get(agent, 200_000)
         if exact:
@@ -439,7 +449,7 @@ class Chat:
             sys_tok = 0
             used = mem_tok + msg_tok + tool_tok + think_tok
 
-        buffer_tok = int(round(size * (100 - ac["threshold"]) / 100)) if ac["enabled"] else 0
+        buffer_tok = 0 if not ac["enabled"] else CLAUDE_KEEPS if "limit" in ac else int(round(size * (100 - ac["threshold"]) / 100))
         free_tok = max(0, size - used - buffer_tok)
         pct = round(100.0 * used / size, 1) if size else 0.0
 
@@ -452,7 +462,7 @@ class Chat:
         if think_tok > 0:
             categories.append({"id": "thinking", "label": "Thinking", "tokens": think_tok, "color": "thinking"})
         return {
-            "used": used, "size": size, "pct": pct, "exact": exact,
+            "used": used, "size": size, "max": raw_max or size, "pct": pct, "exact": exact,
             "agent": agent, "model": model_name or model_val,
             "categories": categories, "memoryFiles": mem_files,
             "buffer": buffer_tok, "free": free_tok,
@@ -479,7 +489,7 @@ class Chat:
         self.state = state or self.state
         self.touched = time.time()
         self.hub.changed()
-        self.tell(ev="state", state=self.state, agent=self.r["agent"], hybrid=bool(self.r.get("hybrid")), agents=installed_agents(), title=self.r["title"], options=self.options, usage=self.usage, commands=self.commands,
+        self.tell(ev="state", state=self.state, agent=self.r["agent"], hybrid=bool(self.r.get("hybrid")), agents=installed_agents(), title=self.r["title"], options=self.options, usage=self.gauge(), commands=self.commands,
                   asks=[a["show"] for a in self.asks], queue=self.waiting(), steer=self.agent.steers, cut=self.cut, guess=self.r.get("guess") or "", autocompact=self.autocompact_config())
 
     def handoff_context(self) -> str:
@@ -506,6 +516,20 @@ class Chat:
         if body:
             parts.append(body)
         return "\n\n".join(parts)
+
+    def carry(self) -> str:
+        """Lời dẫn cho phiên mới nối tiếp phiên này. Lấy thẳng từ lịch sử, không hỏi AI: phiên đã nguội mà nhờ nó tóm tắt thì phải đọc lại tất cả, đúng khoản muốn tránh."""
+        turns, files = [], []
+        for e in self.events:
+            if e.get("t") == "user" and (e.get("text") or "").strip():
+                turns.append([e["text"].strip(), ""])
+            elif e.get("t") == "say" and turns:
+                turns[-1][1] = (e.get("text") or "").strip() or turns[-1][1]  # câu cuối của lượt là câu trả lời
+            files += [d["path"] for d in e.get("diffs") or [] if d.get("path") and d["path"] not in files]
+        out = [f"[Background from an earlier iDev session in this project, “{self.r['title']}”. This is a new session, started to keep the context small. Read the files themselves before you rely on details.]"]
+        out += [f"That session began with: {clip(turns[0][0], 1000)}"] if len(turns) > 4 else []
+        out += [f"Files changed there: {', '.join(files[-20:])}"] if files else []
+        return "\n\n".join(out + [f"User: {clip(q, 800)}" + (f"\n\nAgent: {clip(a, 1500)}" if a else "") for q, a in turns[-4:]])
 
     async def switch_agent(self, target: str, reason: str = "", force: bool = True):
         if target not in self.hub.agents:
@@ -587,7 +611,7 @@ class Chat:
         elif kind == "usage_update":
             if u.get("size"):
                 self.usage = {"used": u.get("used") or 0, "size": u["size"]}
-                self.tell(ev="usage", usage=self.usage)
+                self.tell(ev="usage", usage=self.gauge())
         elif kind == "prompt_suggestions_update":  # tới sau khi lượt đã xong; danh sách rỗng là rút lại
             first = next(iter(u.get("suggestions") or []), {})
             self.guess(" ".join(b.get("text") or "" for b in first.get("prompt") or [] if b.get("type") == "text"))
@@ -668,7 +692,7 @@ class Chat:
                 return
             if not Path(self.r["path"]).is_dir():
                 raise Failed(f"no such folder: {self.r['path']}")
-            at = {"cwd": self.r["path"], "mcpServers": []}
+            at = {"cwd": self.r["path"], "mcpServers": [], **self.opening()}
             if self.r.get("session"):
                 self.hub.by_session[(self.r["agent"], self.r["session"])] = self
                 try:
@@ -805,21 +829,27 @@ class Chat:
         self.r["cut"], self.r["guess"], lost = True, "", False
         self.save(True)
         self.mark("running")
+        if self.stale:  # chủ vừa đổi mức nén: mở lại phiên với mức mới, vẫn đúng cuộc trò chuyện này
+            self.live = self.stale = False
         send_text = text
-        if self.r.get("handoff"):
+        if self.r.get("carry") and not text.startswith("/"):
+            send_text = self.r["carry"] + "\n\n---\n\nCurrent request:\n" + text
+        elif self.r.get("handoff"):
             send_text = self.handoff_context() + "\n\n---\n\nCurrent request:\n" + text
             self.r["handoff"] = False
         try:
             await self.wake()
             got = await self.agent.call("session/prompt", {"sessionId": self.r["session"], "prompt": blocks(send_text, images)})
+            if send_text is not text:
+                self.r.pop("carry", None)
             why = got.get("stopReason")
             if why == "end_turn" and text.startswith("/compact") and self.events[-1]["t"] == "user":
                 self.add({"t": "note", "text": "Context compacted."})
             if why != "end_turn":
                 self.add({"t": "note", "text": {"cancelled": "Stopped.", "max_tokens": "Stopped: reached the output limit.", "refusal": "The agent declined this request."}.get(why, f"Stopped: {why}")})
-            # AutoCompact: tự tóm tắt khi ngữ cảnh đạt ngưỡng đã cấu hình (sau một lượt bình thường)
-            if why == "end_turn" and not text.strip().startswith("/compact"):
-                ac = self.autocompact_config()
+            # Claude Code tự nén (xem opening). Agent khác thì iDev bảo nó nén sau lượt vừa chạm ngưỡng.
+            ac = self.autocompact_config()
+            if why == "end_turn" and "limit" not in ac and not text.strip().startswith("/compact"):
                 sz, us = int(self.usage.get("size") or 0), int(self.usage.get("used") or 0)
                 if ac["enabled"] and sz > 0 and (100.0 * us / sz) >= ac["threshold"] and self.r.get("_last_ac_used") != us:
                     self.r["_last_ac_used"] = us
@@ -1062,15 +1092,30 @@ class Hub:
         elif op == "autocompact":
             scope = str(m.get("scope") or "host")
             enabled = bool(m.get("enabled"))
-            threshold = _clamp_threshold(m.get("threshold", 85))
+            was = {x.r["id"]: x.opening() for x in self.chats.values()}
+            now = c.autocompact_config()
+            threshold, limit = _clamp_threshold(m.get("threshold", now["threshold"])), _clamp_limit(m["limit"]) if m.get("limit") and "limit" in now else None
             if scope == "session":
-                c.r["autocompact"] = {"enabled": enabled, "threshold": threshold}
+                c.r["autocompact"] = {"enabled": enabled, "threshold": threshold, **({"limit": limit or now["limit"]} if "limit" in now else {})}
             else:
                 c.r.pop("autocompact", None)
-                write_autocompact(enabled, threshold)
+                write_autocompact(enabled, threshold, limit)
             c.save()
+            for x in self.chats.values():
+                if x.opening() != was[x.r["id"]]:
+                    x.stale = x.live
+                    x.tell(ev="usage", usage=x.gauge())
+                    x.mark()
             c.mark()
             return c.context_stats()
+        elif op == "continue":  # phiên mới, cùng agent và lựa chọn, mang theo lời dẫn; phiên cũ còn nguyên
+            if not any(e["t"] == "user" for e in c.events):
+                raise Failed("this session is empty")
+            n = self.make(c.r, chosen=dict(c.r.get("chosen") or {}), hybrid=c.r.get("hybrid"), carry=c.carry())
+            n.events.append({"t": "note", "text": f"Continues from “{c.r['title']}”. A short summary of it goes along with your first message."})
+            n.save(True)
+            self.changed()
+            return n.brief()
         elif op == "files":
             p = await asyncio.create_subprocess_exec("git", "ls-files", "-co", "--exclude-standard", cwd=c.r["path"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
             names = (await p.communicate())[0].decode(errors="replace").splitlines()

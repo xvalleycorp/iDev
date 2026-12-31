@@ -41,6 +41,7 @@ They use scratch folders and fake agents, and cost no tokens. They were written 
 for t in merge plan review loop models sweep built deliver lang; do python3 vscode/test/$t.py bin/idev-agent; done
 python3 vscode/test/fence.py bin/idev-agent
 python3 vscode/test/waiting.py bin/idev-hub
+python3 vscode/test/compact.py bin/idev-hub
 python3 vscode/test/cost.py bin/idev-cost
 python3 vscode/test/audit.py bin/idev-audit
 python3 vscode/test/usage.py bin/idev-usage

@@ -1501,5 +1501,13 @@
 "This looks like design, debugging or review. A larger model is less likely to need a second try.":"設計、デバッグ、レビューの作業のようです。大きいモデルのほうがやり直しが少なくて済みます。",
 "This looks like a small, clear change. Sonnet uses less of your limit.":"小さく明確な変更のようです。Sonnetのほうが上限の消費が少なくなります。",
 "This looks like reading and explaining. Sonnet uses less of your limit.":"読んで説明する作業のようです。Sonnetのほうが上限の消費が少なくなります。",
-"At API prices":"API料金換算"
+"At API prices":"API料金換算",
+"This session holds {0} tokens, and Claude has to load them all again after the break. For a new topic, a new session uses less of your limit.":"このセッションには{0}トークンあり、間が空いたためClaudeはすべてを読み込み直します。新しい話題なら、新しいセッションのほうが上限の消費が少なくなります。",
+"Keep Going":"このまま続ける",
+"ON ({0} tokens)":"オン（{0}トークン）",
+"Continue in New Session":"新しいセッションで続ける",
+"Opens a new session that starts with a short summary of this one. This one stays as it is.":"このセッションの短い要約から始まる新しいセッションを開きます。このセッションはそのまま残ります。",
+"kept for the summary":"要約用に確保",
+"ON · {0} tokens":"オン · {0}トークン",
+"Claude reads the whole session again at every step. It sums it up shortly before this size: smaller costs less, larger keeps more detail.":"Claudeはステップごとにセッション全体を読み直します。このサイズに近づくと自動で要約します。小さいほど消費が少なく、大きいほど詳細が残ります。"
 }

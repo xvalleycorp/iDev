@@ -51,6 +51,11 @@ const alive = () => fs.readFileSync(pids, 'utf8').trim().split('\n').filter(p =>
     check('and is not kept for the next session', !saved.length, JSON.stringify(saved))
     await last.type({ do: 'set', k: 'model', v: 'a' }); check('a choice by hand is', saved.at(-1)?.model === 'a', JSON.stringify(saved))
 
+    // Phiên mới nối tiếp: tab khác, chữ đang gõ đi theo, và chỉ một lần.
+    const old = last; await last.type({ do: 'continue', text: 'next idea' }); const next = last; await next.type({ do: 'ready' }); await until(() => seen('full').at(-1)?.draft)
+    check('a new session opens in its own tab, with the text being written', next !== old && seen('full').at(-1).draft === 'next idea' && seen('full').at(-1).id !== c.id, JSON.stringify(seen('full').at(-1)).slice(0, 300))
+    const n = seen('full').length; await next.type({ do: 'ready' }); await until(() => seen('full').length > n); check('and the text comes only once', !seen('full').at(-1).draft); next.gone?.(); last = old
+
     // Ngủ dậy: kết nối còn đó nhưng câm.
     set('mute'); l().again(); await until(() => l().up); fs.writeFileSync(path.join(tmp, 'mute'), ''); await nap(300); said.length = 0
     const t = Date.now(); type('k2', 'two'); await until(() => seen('unsent').length, 20000)

@@ -2,6 +2,17 @@
 
 All notable changes to the **iDev** VS Code extension are documented in this file.
 
+## [Unreleased]
+
+### Added
+- **Long Claude Code sessions are kept small.** Claude reads the whole session again at every step, so iDev now has it summed up shortly before 200k tokens, even in the middle of a turn. Until now Claude Code waited for about 400k with its 1M models. Click the context ring to choose another size, from 150k to 1M, for the host or for one session. The ring counts against that size. Hosts need `idev deploy` once.
+- **Continue in New Session**, in the same place: a new session with the same agent and choices, and a short summary of the old one along with your first message. No AI is asked, and the old session stays.
+- When you come back to a session of 100k tokens or more after over an hour, iDev says what it takes to go on, and offers a new session. Turn it off with `idev.suggestModel`.
+
+### Fixed
+- **AutoCompact made Claude Code sessions more expensive.** Changing its percentage wrote a value into Claude Code's settings that made the 1M models wait until the session was almost 1M tokens long. iDev no longer writes it, and removes its own the next time you change AutoCompact on that host. You can also delete `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` under `env` in `~/.claude/settings.json`.
+- Turning AutoCompact off for one Claude Code session now reaches Claude Code.
+
 ## [0.11.0] - 2027-01-01
 
 ### Added

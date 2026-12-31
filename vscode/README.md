@@ -117,7 +117,7 @@ Your agents work on a laptop, a Linux server, a Mac or a Windows PC with WSL2. *
 | `idev.wslDistro` | `""` | Windows only: WSL2 distribution name where `idev` is installed (e.g. `Ubuntu`). Leave empty for the default distro. |
 | `idev.displayLanguage` | `auto` | Language of iDev itself: panels, pages and messages. `auto` follows VS Code; or choose `en`, `vi`, `zh-cn`, `zh-tw`, `ja`, `ko`, `th`, `id`, `es`, `pt-br`, `fr`, `de`. Changes at once. Command names in menus and the Settings page follow the display language of VS Code |
 | `idev.language` | `auto` | Language of what agents write for you (challenges, sweeps, reviews, reports, answers, cost and security analyses): `auto` follows each project's documents; or choose one of the languages above. Applies to new runs. Plans, specs, code and chats keep their own language. |
-| `idev.suggestModel` | `true` | Suggest a model before the first message of a Claude Code session |
+| `idev.suggestModel` | `true` | Suggest a model before the first message of a Claude Code session, and a new session when you come back to a long one after more than an hour |
 | `idev.refreshSeconds` | `30` | Polling interval in seconds while the iDev sidebar is visible or a task is running (minimum `10`). |
 | `idev.forwardPorts` | `true` | Automatically forward web servers started on remote hosts to the same `localhost` port on your machine. |
 

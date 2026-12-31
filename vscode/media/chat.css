@@ -143,9 +143,10 @@ button.ring[aria-expanded=true] { background: var(--vscode-toolbar-hoverBackgrou
 .ctx-chip.on { border-color: var(--vscode-focusBorder); color: var(--vscode-editor-foreground); background: var(--vscode-list-inactiveSelectionBackground); font-weight: 600; }
 .ctx-slider-row { display: grid; grid-template-columns: auto 1fr 38px; gap: 8px; align-items: center; font-size: 12px; }
 .ctx-slider-row input[type=range] { width: 100%; accent-color: var(--vscode-focusBorder, #3794ff); }
+.ctx-why { margin: 0; font-size: 11.5px; }
 .ctx-thr-num { text-align: right; font-variant-numeric: tabular-nums; }
 .ctx-scope { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 6px; font-size: 11.5px; }
 
-.ctx-foot { border-top: 1px solid var(--line); padding-top: 9px; display: flex; align-items: center; gap: 6px; }
-.ctx-focus { flex: 1; min-width: 0; height: 26px; padding: 2px 8px; border: 1px solid var(--vscode-input-border, var(--line)); border-radius: 4px; background: var(--vscode-input-background); color: var(--vscode-input-foreground); font: inherit; font-size: 12px; }
-@media (max-width: 440px) { .ctx-grid { grid-template-columns: repeat(10, minmax(0, 1fr)); } .ctx-foot { flex-wrap: wrap; } }
+.ctx-foot { border-top: 1px solid var(--line); padding-top: 9px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ctx-focus { flex: 1 1 100%; min-width: 0; height: 26px; padding: 2px 8px; border: 1px solid var(--vscode-input-border, var(--line)); border-radius: 4px; background: var(--vscode-input-background); color: var(--vscode-input-foreground); font: inherit; font-size: 12px; }
+@media (max-width: 440px) { .ctx-grid { grid-template-columns: repeat(10, minmax(0, 1fr)); } }

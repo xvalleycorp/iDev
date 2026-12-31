@@ -5,7 +5,7 @@
   "set.language.auto": "跟随各项目的计划、规格或文档。",
   "set.path": "idev 命令的路径。留空则自动检测（macOS Homebrew/本地、Linux ~/.idev/bin/idev，或 Windows 上的 WSL2）。",
   "set.wslDistro": "仅限 Windows：安装了 idev 的 WSL2 发行版名称（例如 Ubuntu）。留空则使用默认 WSL 发行版。",
-  "set.suggestModel": "在 Claude Code 会话的第一条消息之前，建议适合这项工作的模型。iDev 只在本机查看消息中的几个词，不询问 AI。",
+  "set.suggestModel": "在 Claude Code 会话的第一条消息之前，建议适合这项工作的模型。iDev 只在本机查看消息中的几个词，不询问 AI。当你隔一小时以上回到较长的会话时，建议新建会话。",
   "set.refreshSeconds": "当 iDev 面板打开或有任务运行时，两次更新之间的秒数。",
   "set.forwardPorts": "把远程主机上由代理或 iDev 终端启动的 Web 服务器，转发到本机的同一 localhost 端口。",
   "view.sessions": "项目",

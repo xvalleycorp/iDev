@@ -42,15 +42,18 @@ picks.id = 'picks'; bar.append(who, picks, el('span', 'gap'), compact, mode, sto
 main.append(log)
 const unsent = el('ul', 'queued unsent'); unsent.hidden = true
 // Gợi ý model trước tin đầu tiên. Bấm thì đổi, không bấm thì cứ gửi như thường.
-const hint = el('div'), hintSays = el('span', 'says'), hintUse = button('', '', () => { const x = hint.pick; done(); post('suggested', { model: x.model, effort: x.effort }); text.focus() }), hintKeep = button('', 'quiet', () => { done(); text.focus() })
+const hint = el('div'), hintSays = el('span', 'says'), hintUse = button('', '', () => { const x = hint.pick; done(); if (x.cold) return moveOn(); post('suggested', { model: x.model, effort: x.effort }); text.focus() }), hintKeep = button('', 'quiet', () => { done(); text.focus() })
 const done = () => { hint.over = true; hint.hidden = true }
 hint.id = 'hint'; hint.hidden = true; hintSays.setAttribute('role', 'status'); hint.append(hintSays, el('span', 'acts', hintUse, hintKeep))
+// Quay lại phiên dài sau hơn một giờ: cache đã hết hạn, tin tới phải nạp lại tất cả. Phiên mới mang theo lời dẫn ngắn, chữ đang gõ cũng đi theo.
+const cold = () => S.usage?.used >= 1e5 && Date.now() / 1000 - S.chat.updated > 3600 ? { cold: true, why: tr('This session holds {0} tokens, and Claude has to load them all again after the break. For a new topic, a new session uses less of your limit.', fmtTok(S.usage.used)) } : null
+const moveOn = () => { post('continue', { text: text.value }); text.value = ''; size(); hide() }
 function advise() {
-  const first = S && S.suggests && S.chat.agent === 'claude' && S.state === 'idle' && !held.length && !S.queue?.length && !S.events.some(e => e.t === 'user')
-  const x = first && !hint.over ? window.suggest(text.value, S.options) : null
+  const calm = S && S.suggests && S.chat.agent === 'claude' && S.state === 'idle' && !held.length && !S.queue?.length && !hint.over
+  const x = !calm ? null : S.events.some(e => e.t === 'user') ? cold() : window.suggest(text.value, S.options)
   hint.pick = x; hint.hidden = !x; if (!x) return
   if (hintSays.textContent !== x.why) hintSays.textContent = x.why
-  hintUse.textContent = tr('Use {0}, {1}', x.name, x.effort); hintKeep.textContent = tr('Keep {0}', x.now[0].toUpperCase() + x.now.slice(1))
+  hintUse.textContent = x.cold ? tr('New Session') : tr('Use {0}, {1}', x.name, x.effort); hintKeep.textContent = x.cold ? tr('Keep Going') : tr('Keep {0}', x.now[0].toUpperCase() + x.now.slice(1))
 }
 foot.append(asks, cut, queued, unsent, menu, modes, ctxPop, hint, box)
 // Đánh dấu session để mở nhanh từ nhóm Favorites trên cây, ngang hàng với các máy.
@@ -152,6 +155,7 @@ function full(m) {
   where.replaceChildren(el('b', '', m.chat.project), ` · ${m.agentName} · ${m.host}`)
   who.className = `who ${m.chat.agent}`; who.textContent = m.agentName[0]; who.title = m.agentName; who.setAttribute('aria-label', m.agentName)
   starred(!!m.chat.star); offline.hidden = true; pin = true; for (const x of held) push(x) // vừa nối lại: gửi nốt những tin còn giữ
+  if (m.draft) { text.value = [text.value, m.draft].filter(Boolean).join('\n'); size() }
   if (m.focus) text.focus() // chỉ khi chủ vừa mở, đừng giành con trỏ lúc VS Code khôi phục tab
   state({ ...m, state: m.chat.state }); usage(m.usage); down()
 }
@@ -159,14 +163,16 @@ function full(m) {
 function usage(u) {
   S.usage = u; const p = u?.size ? Math.round(100 * u.used / u.size) : null
   const ac = S.autocompact
-  full100.textContent = p === null ? '' : `${p}%`; compact.classList.toggle('high', p >= (ac?.enabled ? ac.threshold : 80))
+  full100.textContent = p === null ? '' : `${p}%`; compact.classList.toggle('high', p >= warnAt(ac))
   compact.querySelector('.arc').setAttribute('stroke-dasharray', `${Math.min(p || 0, 100)} 100`)
-  const acTip = ac ? tr(' · AutoCompact {0}', ac.enabled ? tr('ON ({0}%)', ac.threshold) : 'OFF') : ''
+  const acTip = ac ? tr(' · AutoCompact {0}', !ac.enabled ? 'OFF' : ac.limit ? tr('ON ({0} tokens)', fmtTok(ac.limit)) : tr('ON ({0}%)', ac.threshold)) : ''
   named(compact, p === null ? tr('Context') : tr('Context {0}% full', p), (p === null ? tr('Context usage') : tr('Context {0}% full: {1} of {2} tokens', p, u.used.toLocaleString(L10N.locale()), u.size.toLocaleString(L10N.locale()))) + acTip + tr('. Click for breakdown and AutoCompact settings'))
   if (!ctxPop.hidden) post('context')
 }
 
-const fmtTok = n => n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(n >= 1e5 ? 0 : 1)}k` : String(n || 0)
+// Claude Code nén theo số token (limit), agent khác theo phần trăm (threshold).
+const warnAt = ac => !ac?.enabled || ac.limit ? 80 : ac.threshold
+const fmtTok = n => n >= 1e6 ? `${+(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(n >= 1e5 ? 0 : 1)}k` : String(n || 0)
 const fmtPct = (v, tot) => !tot ? '0%' : (v / tot * 100) >= 10 ? `${Math.round(v / tot * 100)}%` : (v / tot * 100) >= 0.1 ? `${(v / tot * 100).toFixed(1)}%` : v > 0 ? '<0.1%' : '0%'
 
 let ctxData = null
@@ -182,7 +188,7 @@ function localContextFallback() {
   }
   const exact = !!(u.size && u.used > 0), used = exact ? u.used : (msg + tools + think)
   const sys = exact ? Math.max(0, used - msg - tools - think) : 0
-  const buffer = ac.enabled ? Math.round(size * (100 - ac.threshold) / 100) : 0
+  const buffer = !ac.enabled ? 0 : ac.limit ? 33000 : Math.round(size * (100 - ac.threshold) / 100)
   const free = Math.max(0, size - used - buffer)
   return {
     used, size, pct: size ? Math.round(1000 * used / size) / 10 : 0, exact,
@@ -213,7 +219,7 @@ function openContext() {
 
 function paintContext(d) {
   ctxData = d
-  if (d?.autocompact && S) { S.autocompact = d.autocompact; compact.classList.toggle('high', d.size && (100 * d.used / d.size) >= (d.autocompact.enabled ? d.autocompact.threshold : 80)) }
+  if (d?.autocompact && S) { S.autocompact = d.autocompact; compact.classList.toggle('high', d.size && (100 * d.used / d.size) >= warnAt(d.autocompact)) }
   const ac = d.autocompact || { enabled: true, threshold: 85, scope: 'host' }
   const size = d.size || 200000, used = d.used || 0, buf = d.buffer || 0, free = Math.max(0, d.free ?? (size - used - buf))
   const cats = d.categories || []
@@ -248,11 +254,11 @@ function paintContext(d) {
     el('ul', '', ...d.memoryFiles.map(f => el('li', '', el('code', '', f.name), el('span', 'soft', fmtTok(f.tokens)))))) : null
 
   // Điều khiển AutoCompact
-  const saveAc = (nextEnabled, nextThreshold, nextScope) => {
-    const next = { ...ac, enabled: nextEnabled, threshold: nextThreshold, scope: nextScope }
-    const nextBuf = next.enabled ? Math.round(size * (100 - next.threshold) / 100) : 0
-    paintContext({ ...d, autocompact: next, buffer: nextBuf, free: Math.max(0, size - used - nextBuf) })
-    post('autocompact', { enabled: next.enabled, threshold: next.threshold, scope: next.scope })
+  const saveAc = (enabled, threshold, scope, limit = ac.limit) => {
+    const next = { ...ac, enabled, threshold, scope, limit }, top = d.max || size, nextSize = !limit ? size : enabled ? Math.min(top, limit) : top
+    const nextBuf = !enabled ? 0 : limit ? 33000 : Math.round(size * (100 - threshold) / 100)
+    paintContext({ ...d, autocompact: next, size: nextSize, pct: null, buffer: nextBuf, free: Math.max(0, nextSize - used - nextBuf) })
+    post('autocompact', { enabled, threshold, scope, limit })
   }
   const toggle = el('input'); toggle.type = 'checkbox'; toggle.checked = !!ac.enabled; toggle.setAttribute('aria-label', tr('Enable AutoCompact'))
   toggle.onchange = () => saveAc(toggle.checked, ac.threshold, ac.scope)
@@ -262,10 +268,10 @@ function paintContext(d) {
   slider.oninput = () => { thrVal.textContent = `${slider.value}%` }
   slider.onchange = () => saveAc(ac.enabled, Number(slider.value), ac.scope)
 
-  const presets = el('div', 'ctx-presets', ...[75, 80, 85, 90].map(v => {
-    const b = button(`${v}%`, `ctx-chip${ac.threshold === v ? ' on' : ''}`, () => saveAc(true, v, ac.scope))
-    b.setAttribute('aria-pressed', String(ac.threshold === v)); return b
-  }))
+  const chip = (label, on, go) => { const b = button(label, `ctx-chip${on ? ' on' : ''}`, go); b.setAttribute('aria-pressed', String(on)); return b }
+  const presets = el('div', 'ctx-presets', ...ac.limit
+    ? [150e3, 200e3, 300e3, 400e3, 1e6].map(v => chip(fmtTok(v), ac.limit === v, () => saveAc(true, ac.threshold, ac.scope, v)))
+    : [75, 80, 85, 90].map(v => chip(`${v}%`, ac.threshold === v, () => saveAc(true, v, ac.scope))))
 
   const scopeBar = el('div', 'ctx-scope',
     button(tr('Host default'), `ctx-chip${ac.scope !== 'session' ? ' on' : ''}`, () => saveAc(ac.enabled, ac.threshold, 'host')),
@@ -286,7 +292,10 @@ function paintContext(d) {
   focusInput.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); runCompact() } else if (e.key === 'Escape') { e.stopPropagation(); hideContext(true) } }
   const compactBtn = button(tr('Compact Now'), 'main', runCompact); compactBtn.disabled = !canCompact
 
-  ctxPop.replaceChildren(
+  const onward = button(tr('Continue in New Session'), 'quiet', () => { hideContext(); moveOn() }); onward.disabled = !idle || !S?.events?.some(e => e.t === 'user')
+  onward.title = tr('Opens a new session that starts with a short summary of this one. This one stays as it is.')
+
+  ctxPop.replaceChildren(...[
     el('div', 'ctx-head',
       el('div', 'ctx-title', el('b', '', tr('Context Usage')), d.model ? el('span', 'ctx-pill', d.model) : null, !d.exact ? el('span', 'ctx-pill soft', tr('est.')) : null),
       el('div', 'ctx-head-right',
@@ -295,19 +304,19 @@ function paintContext(d) {
     el('div', 'ctx-grid', ...cells),
     el('div', 'ctx-table',
       ...cats.map(c => row(c.color, heard(c.label), heard(c.detail), c.tokens)),
-      ac.enabled ? row('buffer', tr('Autocompact buffer'), tr('reserved above {0}%', ac.threshold), buf) : null,
+      ac.enabled ? row('buffer', tr('Autocompact buffer'), ac.limit ? tr('kept for the summary') : tr('reserved above {0}%', ac.threshold), buf) : null,
       row('free', tr('Free space'), d.compactions ? tr('{0}× compacted', d.compactions) : '', free)),
     memDetails,
     el('div', 'ctx-ac',
       el('div', 'ctx-ac-head',
-        el('label', 'ctx-toggle', toggle, el('b', '', tr('AutoCompact')), el('span', `ctx-pill ${ac.enabled ? 'on' : ''}`, ac.enabled ? tr('ON · at {0}%', ac.threshold) : 'OFF')),
+        el('label', 'ctx-toggle', toggle, el('b', '', tr('AutoCompact')), el('span', `ctx-pill ${ac.enabled ? 'on' : ''}`, !ac.enabled ? 'OFF' : ac.limit ? tr('ON · {0} tokens', fmtTok(ac.limit)) : tr('ON · at {0}%', ac.threshold))),
         ac.enabled ? presets : null),
-      ac.enabled ? el('div', 'ctx-slider-row', el('span', 'soft', tr('Trigger threshold')), slider, thrVal) : null,
+      !ac.enabled ? null : ac.limit ? el('p', 'ctx-why soft', tr('Claude reads the whole session again at every step. It sums it up shortly before this size: smaller costs less, larger keeps more detail.')) : el('div', 'ctx-slider-row', el('span', 'soft', tr('Trigger threshold')), slider, thrVal),
       scopeBar),
     el('div', 'ctx-foot',
       focusInput,
-      compactBtn,
-      button(tr('Refresh'), 'quiet', () => post('context'))))
+      compactBtn, onward,
+      button(tr('Refresh'), 'quiet', () => post('context')))].filter(Boolean))
 }
 
 // Tin đang xếp hàng: sửa tại chỗ, xoá, hoặc gửi ngay. Hub giữ hàng; ở đây chỉ vẽ lại, và không vẽ đè lên dòng đang sửa.
@@ -398,6 +407,7 @@ function state(m) {
   }
   if (Array.isArray(m.agents)) S.agents = m.agents
   if (m.autocompact) S.autocompact = m.autocompact
+  if (S.state && (S.state !== 'idle' || m.state !== 'idle')) S.chat.updated = Date.now() / 1000
   Object.assign(S, { state: m.state, asks: m.asks, queue: m.queue, steer: m.steer, commands: m.commands, options: m.options, hybrid: m.hybrid ?? S.hybrid, guess: m.guess || '' })
   invite()
   cut.hidden = !m.cut; if (m.cut) cut.querySelector('button').disabled = false

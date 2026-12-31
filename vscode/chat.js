@@ -323,7 +323,7 @@ class Tab {
     try {
       const got = await l.ask('open', { chat: this.id })
       this.name(got.chat)
-      this.post({ ev: 'full', ...got, host: this.host, id: this.id, agentName: AGENTS[got.chat.agent], suggests: conf('suggestModel') !== false, focus: this.focus && this.panel.active }); this.focus = false
+      this.post({ ev: 'full', ...got, host: this.host, id: this.id, agentName: AGENTS[got.chat.agent], suggests: conf('suggestModel') !== false, focus: this.focus && this.panel.active, draft: this.draft }); this.focus = false; this.draft = ''
     } catch (e) {
       // VS Code khôi phục tab của một session đã bị bỏ khỏi danh sách.
       if (this.restored && e.message === 'no such session') return this.panel.dispose()
@@ -345,7 +345,8 @@ class Tab {
     if (m.do === 'switchAgent') { await l.ask('switch_agent', { chat, agent: m.agent }); return this.load() }
     if (m.do === 'hybrid') return l.ask('hybrid', { chat, on: m.on })
     if (m.do === 'context') return this.post({ ev: 'context', data: await l.ask('context', { chat }) })
-    if (m.do === 'autocompact') return this.post({ ev: 'context', data: await l.ask('autocompact', { chat, enabled: !!m.enabled, threshold: m.threshold, scope: m.scope || 'host' }) })
+    if (m.do === 'autocompact') return this.post({ ev: 'context', data: await l.ask('autocompact', { chat, enabled: !!m.enabled, threshold: m.threshold, limit: m.limit, scope: m.scope || 'host' }) })
+    if (m.do === 'continue') { const c = await newer(this.host, l.ask('continue', { chat })); return open(this.host, c.id, m.text) }
     if (m.do === 'resume') return l.ask('resume', { chat })
     if (m.do === 'files') return this.post({ ev: 'files', q: m.q, files: await l.ask('files', { chat, q: m.q }) })
     if (m.do === 'cancel') return l.ask('cancel', { chat })
@@ -383,11 +384,11 @@ class Tab {
   }
 }
 
-function open(host, id) {
+function open(host, id, draft = '') {
   const t = tabs.get(host + id)
   if (t) return t.panel.reveal()
   const p = vscode.window.createWebviewPanel('idev.chat', 'Session', vscode.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true, enableFindWidget: true })
-  new Tab(host, id, p)
+  new Tab(host, id, p).draft = draft // chữ đang gõ dở ở phiên cũ đi theo sang phiên mới
 }
 
 async function create(p, agent) {

@@ -1501,5 +1501,13 @@
 "This looks like design, debugging or review. A larger model is less likely to need a second try.":"這看起來是設計、除錯或審查工作。較大的模型比較不需要重做。",
 "This looks like a small, clear change. Sonnet uses less of your limit.":"這看起來是小而明確的變更。Sonnet 占用的上限用量較少。",
 "This looks like reading and explaining. Sonnet uses less of your limit.":"這看起來是閱讀和解釋。Sonnet 占用的上限用量較少。",
-"At API prices":"依 API 價格計"
+"At API prices":"依 API 價格計",
+"This session holds {0} tokens, and Claude has to load them all again after the break. For a new topic, a new session uses less of your limit.":"此工作階段包含 {0} 個 token，中斷之後 Claude 需要全部重新載入。如果是新主題，新增工作階段占用的上限用量較少。",
+"Keep Going":"留在這裡繼續",
+"ON ({0} tokens)":"開（{0} tokens）",
+"Continue in New Session":"在新工作階段繼續",
+"Opens a new session that starts with a short summary of this one. This one stays as it is.":"開啟新的工作階段，以此工作階段的簡短摘要開始。此工作階段維持不變。",
+"kept for the summary":"留給摘要",
+"ON · {0} tokens":"開 · {0} tokens",
+"Claude reads the whole session again at every step. It sums it up shortly before this size: smaller costs less, larger keeps more detail.":"Claude 每一步都會重新讀取整個工作階段。接近這個大小時會自動摘要：越小越省，越大保留的細節越多。"
 }
