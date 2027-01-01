@@ -307,6 +307,15 @@ An agent is judged by the conditions of its item and nothing else, and an empty 
 
 It uses one turn of your AI plan, blocks nothing, and never changes the plan by itself. Finding none does not mean there is none.
 
+### Check the check
+
+A check that passes may still miss a mistake. When you press **Check Again** on one item and it passes, iDev plants up to 10 small flaws in a scratch copy of the code, one at a time, and runs the check on each: a limit moved by one, `and` turned into `or`, a step left out. **Planted flaws** in the item shows how many the check noticed, and each one it missed with file and line.
+
+- **Have an Agent Add Tests** hands the missed ones to an agent.
+- **It Does No Harm** takes one out of the count, and iDev does not plant it again. Some flaws change nothing anyone would see.
+
+It uses no AI and stops after about 5 minutes. The item keeps its state: this is a finding, not a gate. Flaws only go into lines that the item's merged tasks wrote, so an item without such a task gets none. **Check Again** for all items at once does not plant flaws. The flaws are simple ones: a check that notices them all can still miss a wrong idea.
+
 ### Challenge finished work
 
 **Challenge Now** asks an AI that did not write the code to refute what is ticked. Refuted items come first, each with file and line, and with **Untick in Plan** or **Add to Plan**.
@@ -378,7 +387,7 @@ A Mac used as a host must have someone signed in; a locked screen is fine. It sh
 | `idev ask my-app agy "…"` | Ask an agent. It can only read |
 | `idev task`, `show`, `diff`, `review`, `reply`, `check`, `merge`, `drop` | Background tasks |
 | `idev models my-app` | Which model starts each kind of work, and what jobs have cost |
-| `idev plan my-app` | State of every plan item. `prove` runs the checks, `challenge` has an AI refute them |
+| `idev plan my-app` | State of every plan item. `prove` runs the checks, and with an item also tries them on broken code, `challenge` has an AI refute them |
 | `idev usage`, `cost`, `audit` | Resources, costs, security |
 | `idev setup`, `deploy`, `doctor` | Install, update, find problems |
 

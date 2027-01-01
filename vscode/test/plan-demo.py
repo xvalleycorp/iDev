@@ -69,7 +69,7 @@ sh("git init -q -b main; git config --global user.name t; git config --global us
 sh("echo x > src/a.js; git add .; git commit -qm 0"); R = "docs/ROADMAP.md#"
 def ship(ref, cmd, said="Xong.", force=False):
     turns([cmd, said]); t = idev("task", "claude", "--plan", R + ref); turns(["true", "VERDICT: PASS"]); idev("review", "agy", t); idev("diff", t, "--seen"); idev("merge", t, *(["--force"] if force else [])); idev("plan", "done", R + ref); sh("git add .; git commit -qm plan || true"); return t
-ship("G1", "echo ok > src/book.js; echo t > test/book.test.js", "Xong.\nDECIDED: Giờ hiện theo múi giờ của phòng khám, không theo máy của khách.")
+ship("G1", "printf '// ok\\nexport const free = (slot, now) => slot.start > now && !slot.taken\\n' > src/book.js; echo t > test/book.test.js", "Xong.\nDECIDED: Giờ hiện theo múi giờ của phòng khám, không theo máy của khách.")
 ship("G2", "echo ok > src/slot.js"); sh("echo 'ok // sửa sau' > src/slot.js; git add .; git commit -qm sua")
 (home / ".idev/checks.conf").write_text("dat-lich risk:src/pay*\n")
 turns(["echo ok > src/pay.js; echo t > test/pay.test.js", "Xong."]); t3 = idev("task", "claude", "--plan", R + "G3")

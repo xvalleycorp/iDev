@@ -343,5 +343,65 @@ check("named, it is read again, by the AI asked for, knowing what was accepted",
 turns(["true", "MISSING 1: đủ mọi giao dịch\nWHY: sao kê trống vẫn mở được"]); c = idev("plan", "loopholes", "agy", H + "H2"); h2 = item("H2"); check("an item without conditions gets proposals for them", [h["text"] for h in h2["loopholes"]] == ["đủ mọi giao dịch"], (c, h2))
 turns(["true", "Tôi không rõ."]); c = idev("plan", "loopholes", "agy", H + "H4"); check("an answer without a readable line is a failure, and the last good one stands", c[0] == 1 and "no line iDev can read" in c[2] and item("H4")["probed"]["unsure"] == 1, (c, item("H4")["probed"]))
 P.reword(p, H + "H1", "số dư không âm", "số dư: từ 0 trở lên"); check("a bold label and a colon survive", "  - **phải đúng:** số dư: từ 0 trở lên\n" in (p / "docs/plans/holes.md").read_text() and "số dư: từ 0 trở lên" in item("H1")["must"], (p / "docs/plans/holes.md").read_text())
+# ---- cài lỗi thử chính lệnh kiểm
+L = a.plant
+code = 'def f(a, b):\n    """a == b\n    and true"""\n    x = "a and b"  # a or b\n    save(a)\n    log(a)\n    if not a and b >= 2 + 1:\n        return g(a,\n                 h(b))\n    return a == b\n'
+spots = L.bends("x.py", code, list(range(1, 11)))
+check("flaws go into code, not into strings, comments or log lines", {(s[1], s[2]) for s in spots} == {(5, "left out a step"), (7, "swapped and/or"), (7, "moved a limit by one"), (7, "changed a number by one"), (7, "removed a not from a check"), (10, "flipped a comparison")}, spots)
+check("only on the lines asked for", [s[1] for s in L.bends("x.py", code, [10])] == [10])
+js = "/* a == b\n   a && b */\nfunction f(a) {\n  save(a);\n  if (a)\n    save(b);\n  call(1,\n    save(c));\n  const t = `x\n   a && b`;\n  return a && t; // a || b\n}\n"
+check("the same in a C-like language", {(s[1], s[2]) for s in L.bends("x.js", js, list(range(1, 13)))} == {(4, "left out a step"), (11, "swapped and/or")}, L.bends("x.js", js, list(range(1, 13))))
+f = home / "crlf.js"; f.write_bytes(b"a == b\r\n\xff\r\n"); s = L.bends("crlf.js", L.text_of(f), [1])[0]; L.bend(f, 1, s[4]); check("planting changes nothing else in the file", f.read_bytes() == b"a != b\r\n\xff\r\n", f.read_bytes())
+many = [("x.js", n, k, f"{n}{k}", f"{n}{k}'") for n in range(30) for k in "ab"]; one = L.pick(many, [], "s")
+check("flaws are spread over lines and kinds, and the same code gets the same ones", len(one) == L.MOST and len({s[1] for s in one}) == L.MOST and sum(s[2] == "a" for s in one) == L.MOST // 2 and L.pick(many, [], "s") == one, one)
+late, bad_ = L.flaw(many[59]), L.flaw(one[0])
+got_ = L.pick(many, [{"flaws": [{**late, "caught": False}, {**bad_, "caught": False, "harmless": True}]}], "s")
+check("what got past last time is tried first, a harmless one never again", got_[0] == many[59] and one[0] not in got_, got_)
+began = time.time(); rc = a.bounded(["/bin/sh", "-c", "sleep 30 & sleep 30"], 0.3); check("a flaw that makes the check hang is cut off", rc == 124 and time.time() - began < 5, rc)
+
+(p / ".gitignore").write_text("node_modules\n__pycache__\n")
+CMD = "python3 -c \"import sys; sys.path.insert(0, 'src'); from han import rut; assert rut(5, 3) and not rut(5, 9)\""
+F = "docs/plans/plant.md"
+(p / F).write_text(f"- [ ] L1 Rút tiền có hạn mức\n  - phải đúng: không rút quá số dư\n    - kiểm: `{CMD}`\n- [x] L2 Có tệp\n  - kiểm: `test -f src/ga.js`\n")
+sh("git add .; git commit -qm plant")
+turns([r"printf 'SO = []\ndef ghi(so):\n    SO.append(so)\ndef rut(co, can):\n    ghi(can)\n    return can <= co and can > 0 and co == int(co)\n' > src/han.py", "xong"])
+c = idev("task", "claude", "--plan", F + "#L1"); t9 = c[1]; idev("diff", t9, "--seen"); m = idev("merge", t9); idev("plan", "done", F + "#L1"); sh("git add .; git commit -qm L1")
+check("before anyone tries, nothing is said about the check", item("L1")["planted"] is None and item("L1")["state"] == "holds", (c, m, item("L1")["say"]))
+trees = lambda: subprocess.run(["git", "worktree", "list"], cwd=p, capture_output=True, text=True).stdout
+had = trees(); head = sh("git status --porcelain").stdout; c = idev("plan", "prove", F + "#L1"); l1 = item("L1"); pl = l1["planted"] or {"missed": []}; pid = pl.get("id", "")
+kinds = sorted(f["kind"] for f in pl["missed"])
+check("proving an item also tries its check on broken code", c[0] == 0 and "holds" in c[1] and (pl.get("tried"), pl.get("caught")) == (7, 3) and kinds == ["left out a step", "left out a step", "moved a limit by one", "moved a limit by one"], (c, pl))
+check("it says where and what", any(f["file"] == "src/han.py" and f["line"] == 6 and "can < co" in f["new"] for f in pl["missed"]) and "src/han.py:6" in c[1] and f"skip {pid} N" in c[1], (c, pl))
+check("a finding, not a gate: the item still holds", l1["state"] == "holds" and "did not notice a small flaw" in says(), (l1["state"], says()))
+check("the project is untouched and the scratch copy gone", trees() == had and sh("git status --porcelain").stdout == head and "can <= co" in (p / "src/han.py").read_text(), trees())
+c = idev("plan", "prove", F + "#L2"); check("no merged task, so nothing is guessed", c[0] == 0 and "does not know which code" in c[1] and item("L2")["planted"] is None, c)
+n = next(f["n"] for f in pl["missed"] if f["line"] == 3)
+os.environ["IDEV_IN_TASK"] = "1"; c = idev("plan", "skip", pid, str(n)); os.environ.pop("IDEV_IN_TASK"); check("an agent inside a task cannot call one harmless", c[0] == 1 and len(item("L1")["planted"]["missed"]) == 4, c)
+c = idev("plan", "skip", pid, "all"); check("nor can all be waved away at once", c[0] == 1 and len(item("L1")["planted"]["missed"]) == 4, c)
+c = idev("plan", "take", pid, str(n)); check("there is nothing to take", c[0] == 1 and "add a test" in c[2], c)
+c = idev("plan", "skip", pid, "../../x"); c2 = idev("plan", "skip", "plant-../x", "1"); check("a strange number or ID is refused", c[0] == 1 and c2[0] == 1, (c, c2))
+idev("plan", "skip", pid, str(n)); pl = item("L1")["planted"]; check("a harmless one stops counting", (pl["tried"], pl["caught"], len(pl["missed"])) == (6, 3, 3), pl)
+turns(["mkdir -p tests; echo x > tests/a", "xong"]); c = idev("task", "agy", "--plan", F + "#L1"); sent = got()[0][1]
+check("the agent that gets the item is told what to test", "src/han.py:6, moved a limit by one" in sent and "new test files" in sent and "SO.append(so)" not in sent, sent)
+subprocess.run(["git", "worktree", "remove", "--force", a.load(a.find(p, c[1]))["cwd"]], cwd=p); shutil.rmtree(a.find(p, c[1]))
+better = CMD.replace("rut(5, 9)", "rut(5, 9) and rut(5, 5) and not rut(5, 0); import han; assert len(han.SO) == 4")
+(p / F).write_text((p / F).read_text().replace(CMD, better)); check("another check ends what was said about the old one", item("L1")["planted"] is None and "did not notice" not in says(), item("L1")["planted"])
+sh("git add .; git commit -qm hon"); c = idev("plan", "prove", F + "#L1"); pl = item("L1")["planted"]
+check("a better check notices them all, and the harmless one is not tried again", c[0] == 0 and (pl["tried"], pl["caught"], pl["missed"]) == (6, 6, []) and pl["id"] != pid, (c, pl))
+sh("sed -i.bak 's/can > 0/can >= 1/' src/han.py; rm src/han.py.bak; git add .; git commit -qm 'nguoi khac sua'"); check("changed code ends it too", item("L1")["planted"] is None, item("L1")["planted"])
+c = idev("plan", "prove", F + "#L1"); check("lines rewritten by someone else are not this item's", "no flaw planted: the code its tasks wrote has no place" not in c[1] and item("L1")["planted"]["places"] == 2 and all(f["line"] in (3, 5) for f in item("L1")["planted"]["missed"]), (c, item("L1")["planted"]))
+now_ = (p / F).read_text(); (p / F).write_text(now_.replace(f"    - kiểm: `{better}`\n", f"    - kiểm: `{better}`\n  - phải đúng: có tệp\n    - kiểm: `true`\n"))
+c = idev("plan", "prove", F + "#L1"); pl = item("L1")["planted"]; check("with two checks, one that notices is enough", len(item("L1")["own"]) == 2 and pl["tried"] == pl["caught"] > 0, (c, pl))
+(p / F).write_text(now_)
+real = a.verify; seen_ = []
+def shaky(d, info, env, limit=0):  # lần chạy cuối trên mã lành lại hỏng
+    seen_.append(limit); return ("check failed", {"check_rc": 1}) if len(seen_) > 2 else ("", {"check_rc": 0, "check_at": "", "blocked": []})
+stamps = []
+def quick(d, info, env, limit=0):  # lệnh kiểm nhanh hơn một giây
+    stamps.append(int((Path(info["cwd"]) / "src/han.py").stat().st_mtime)); rc = subprocess.run(["git", "diff", "--quiet"], cwd=info["cwd"]).returncode; subprocess.run(["git", "checkout", "-q", "--", "."], cwd=info["cwd"]); return "sai" if rc else "", {"check_rc": rc, "check_at": "", "blocked": []}
+a.verify = quick; idev("plan", "prove", F + "#L1"); a.verify = real; pl = item("L1")["planted"]
+check("no two versions of a file share a second, or Python would run the old one", pl["caught"] == pl["tried"] > 0 and len(stamps) == 3 + pl["tried"] and len(set(stamps[1:])) == 2 + pl["tried"], (stamps, pl))
+a.verify = shaky; c = idev("plan", "prove", F + "#L1"); a.verify = real
+check("a check that also fails on good code proves nothing about flaws", "also failed on code without a flaw" in c[1] and item("L1")["planted"]["tried"] == 0 and item("L1")["planted"]["note"], (c, item("L1")["planted"]))
 shutil.rmtree(home, ignore_errors=True)
 print("all good" if not bad else "FAILED"); sys.exit(bool(bad))

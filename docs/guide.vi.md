@@ -307,6 +307,15 @@ Agent chỉ được chấm theo các điều kiện của mục, không theo g�
 
 Mỗi lần dùng tốn một lượt trong gói AI của bạn, không chặn việc gì và không bao giờ tự sửa plan. Không tìm thấy kẽ hở không có nghĩa là không có.
 
+### Kiểm chính lệnh kiểm
+
+Lệnh kiểm đạt vẫn có thể bỏ lọt lỗi. Khi bạn bấm **Check Again** ở một mục và nó đạt, iDev cài thử tối đa 10 lỗi nhỏ vào bản nháp của mã, từng lỗi một, rồi chạy lệnh kiểm với mỗi lỗi: lệch giới hạn đi một, đổi `and` thành `or`, bỏ sót một bước. Phần **Planted flaws** trong mục cho biết lệnh kiểm phát hiện bao nhiêu, và lỗi nào bị lọt ở tệp nào, dòng nào.
+
+- **Have an Agent Add Tests** giao các lỗi bị lọt cho một agent viết test.
+- **It Does No Harm** bỏ một lỗi khỏi số đếm, và iDev không cài lại nó nữa. Có những lỗi không làm thay đổi điều gì người dùng thấy được.
+
+Việc này không dùng AI và dừng sau khoảng 5 phút. Trạng thái của mục giữ nguyên: đây là nhận xét, không phải cửa chặn. Lỗi chỉ được cài vào những dòng do các task đã gộp của mục đó viết, nên mục không có task như vậy thì không cài. **Check Again** cho mọi mục cùng lúc không cài lỗi. Đây là những lỗi đơn giản: lệnh kiểm phát hiện hết vẫn có thể bỏ lọt một ý tưởng sai.
+
 ### Bác thử việc đã xong
 
 **Challenge Now** nhờ một AI không viết đoạn mã đó tìm cách bác bỏ những gì đã tích. Mục bị bác nằm trên cùng, kèm tệp và dòng, có sẵn nút **Untick in Plan** hoặc **Add to Plan**.
@@ -378,7 +387,7 @@ Máy Mac dùng làm host phải có người đăng nhập sẵn, khoá màn hì
 | `idev ask my-app agy "…"` | Hỏi một agent. Nó chỉ được đọc |
 | `idev task`, `show`, `diff`, `review`, `reply`, `check`, `merge`, `drop` | Task chạy ngầm |
 | `idev models my-app` | Model bắt đầu mỗi loại việc, và chi phí các việc |
-| `idev plan my-app` | Trạng thái từng mục plan. `prove` chạy lệnh kiểm, `challenge` nhờ AI bác thử |
+| `idev plan my-app` | Trạng thái từng mục plan. `prove` chạy lệnh kiểm, kèm tên mục thì còn thử nó trên mã có lỗi, `challenge` nhờ AI bác thử |
 | `idev usage`, `cost`, `audit` | Tài nguyên, chi phí, bảo mật |
 | `idev setup`, `deploy`, `doctor` | Cài, cập nhật, tìm chỗ hỏng |
 

@@ -72,6 +72,20 @@ function hole(h) {
     el('div', 'row', button(tr('Leave As It Is'), 'small', () => go('skip'))))
 }
 
+// Lỗi iDev cài thử vào mã mà lệnh kiểm không thấy: chủ cho viết test, hoặc bảo là vô hại.
+function flaw(id, f) {
+  return el('div', 'ask', el('p', '', tr('The check still passes with this mistake: {0}.', heard(f.kind)), ' ', path(`${f.file}:${f.line}`, f.file, f.line)), el('div', '', el('code', '', f.old)), el('div', '', f.new ? el('code', '', f.new) : el('span', 'soft', tr('(nothing)'))),
+    el('div', 'row', button(tr('It Does No Harm'), 'small', () => post('harmless', { id, n: f.n }))))
+}
+
+function planted(i) {
+  const p = i.planted, g = i.gates?.check
+  if (!p) return g?.got === 'pass' && !g.old.length && i.tasks.some(t => t.merged) ? line(tr('Planted flaws'), el('div', 'soft', tr('Nobody has tried whether this check notices when the code is wrong. Check Again does that.'))) : ''
+  const note = p.note ? ` ${tr('Note: {0}.', heard(p.note))}` : ''
+  if (!p.tried) return line(tr('Planted flaws'), el('div', 'soft', tr('None was planted {0}.', ago(p.when)), note))
+  return line(tr('Planted flaws'), el('div', 'soft', trn(p.tried, 'iDev planted {0} small flaw in a scratch copy {2}. The check noticed {1}.|iDev planted {0} small flaws in a scratch copy, one at a time, {2}. The check noticed {1}.', p.caught, ago(p.when)), note), ...p.missed.map(f => flaw(p.id, f)))
+}
+
 function actions(i, t) {
   const live = t && !t.merged, go = (op, label, cls) => button(label, cls || '', () => post('task', { op, id: t.id })), got = []
   if (i.state === 'working') { if (live && t.state === 'running') got.push(go('stop', tr('Stop'))); return got }
@@ -81,6 +95,7 @@ function actions(i, t) {
     got.push(go('reply', tr('Reply to Agent')))
   }
   if (!live && ['todo', 'doing', 'broken', 'disputed', 'stale', 'open', 'claimed'].includes(i.state)) got.push(button(['todo', 'doing'].includes(i.state) ? tr('Give to Agent') : tr('Have an Agent Fix It'), i.state === 'todo' ? 'main' : '', () => post('give', { ref: i.ref, title: i.title })))
+  if (!live && ['holds', 'merged'].includes(i.state) && i.planted?.missed.length) got.push(button(tr('Have an Agent Add Tests'), 'main', () => post('give', { ref: i.ref, title: i.title })))
   if (!live && i.kind === 'box' && i.mark !== 'done' && i.mark !== 'cut') got.push(button(tr('Find Loopholes'), '', () => post('loopholes', { ref: i.ref })))
   if (['stale', 'open', 'broken', 'claimed', 'holds', 'merged', 'disputed'].includes(i.state)) {
     if (i.check || Object.keys(i.own).length || i.history.some(h => h.name === 'check')) got.push(button(tr('Check Again'), i.state === 'stale' || i.state === 'broken' ? 'main' : '', () => post('prove', { ref: i.ref })))
@@ -108,6 +123,7 @@ function detail(i) {
   if (i.said.length || made.length) box.append(line(tr('Decided'), ...i.said.map(s => el('div', '', s)), ...made.map(x => el('div', 'chose', el('span', '', x.d, el('span', 'soft', tr(' {0} chose this', AGENTS[x.by]))), i.kind === 'box' ? button(tr('Accept'), 'small', () => post('note', { ref: i.ref, text: x.d })) : ''))))
   if (i.notes.length) box.append(line(tr('Notes'), ...i.notes.map(n => el('div', '', n))))
   if (t?.why?.length || t?.touched?.length || t?.planned?.length || t?.stake) box.append(line(tr('Risk'), t.planned?.length ? el('div', '', tr('The agent changed what the plan asks for: {0}', t.planned.join('; '))) : '', t.why?.length ? el('div', '', tr('High, it touches {0}', t.why.slice(0, 5).join(', '))) : '', t.stake ? el('div', '', tr('If this is wrong: {0}', t.stake)) : '', t.touched?.length ? el('div', '', tr('Changed tests or build files that were there before: {0}', t.touched.join(', '))) : ''))
+  box.append(planted(i))
   if (i.history.length) box.append(line(tr('Evidence'), el('ul', 'proof', ...[...i.history].reverse().map(evidence))))
   if (i.tasks.length) box.append(line(tr('Work'), ...i.tasks.map(t => el('div', '', button(`${AGENTS[t.agent]}, ${RUN[t.state === 'done' && t.merged ? 'merged' : t.state] || t.state}`, 'link', () => post('saw', { id: t.id })), el('span', 'soft', ` ${ago(t.updated)}, ${plural(t.turns, 'turn')}${t.files !== undefined && !t.merged ? tr(', {0} changed', plural(t.files, 'file')) : ''}`)))))
   if (i.kind === 'box') box.append(field('note' + i.ref, tr('Record a decision'), tr('Add'), text => post('note', { ref: i.ref, text })), ...(i.must.length ? [] : [field('must' + i.ref, tr('What must be true when this is done?'), tr('Add'), text => post('must', { ref: i.ref, text }))]), ...(i.check ? [] : [field('check' + i.ref, tr('Command that checks it, for example npm test -- auth'), tr('Add'), text => post('check', { ref: i.ref, text }))]))

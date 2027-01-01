@@ -40,6 +40,7 @@ idev plan my-app check docs/ROADMAP.md#G3@2 "npm test"  # a check for its 2nd co
 
 - One condition per `must:` line, each with its own ``check: `command` `` indented below it. `needs: G2` names an item that has to hold first. Write down what you believe but cannot check as `trust: …`; do not leave it unsaid.
 - A check must **fail while the fix is missing**. `idev` tries this and records it.
+- `prove REF` also plants small flaws, one at a time, in a scratch copy of the code that the item's tasks wrote, and lists those the check did not notice. That does not change the state of the item. Close such a gap with a test that fails for the flaw, not by weakening the code or the check. Whether a flaw is harmless is for the owner to say: do not `skip` one yourself.
 - Evidence belongs to the words it was given for. Reword a `must:` and its evidence is out of date, even if the code is the same. `idev plan PROJECT prove` leaves such items out: see that the check still tests the new words, then prove that item by name.
 - Do not change a `must:`, a check or a tick in a plan as part of a task. iDev shows it to the owner. If a condition is wrong, say so in your answer.
 - Before a costly or risky item is handed over, `loopholes` is worth its one turn. The owner decides on each proposal: do not `take` or `skip` one yourself.

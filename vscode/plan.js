@@ -128,7 +128,7 @@ class Plan {
       const note = await vscode.window.showInputBox({ title: tr('Give to {0}: {1}', chat.AGENTS[a], m.title), prompt: tr('Anything to add? It already gets the item, its conditions and its decisions. Leave empty to start.'), ignoreFocusOut: true }); if (note === undefined) return
       return this.work(tr('Starting…'), async () => { await o.idev(o.at('task', p, a, '--plan', m.ref, '-'), note); await o.refresh() })
     }
-    if (m.do === 'prove') return this.work(tr("Running checks on today's code…"), () => this.idev('prove', ...(m.ref ? [m.ref] : [])).catch(e => { if (!e.text?.trim()) throw e }))
+    if (m.do === 'prove') return this.work(m.ref ? tr("Running the check on today's code. If it passes, iDev plants small flaws in a scratch copy to see whether the check notices. That takes up to 5 more minutes…") : tr("Running checks on today's code…"), () => this.idev('prove', ...(m.ref ? [m.ref] : [])).catch(e => { if (!e.text?.trim()) throw e }))
     if (m.do === 'challenge') {
       const a = await vscode.window.showQuickPick([{ label: tr('Whoever Did Not Write It'), k: '' }, ...Object.entries(chat.AGENTS).map(([k, label]) => ({ label, k }))], { title: tr('Challenge: Which AI?'), placeHolder: tr("It only reads. Uses one turn of that plan's quota.") }); if (!a) return
       return this.work(tr('An independent AI is trying to refute what is claimed as done. This can take several minutes…'), () => this.idev('challenge', ...(a.k ? [a.k] : []), ...(m.ref ? [m.ref] : [])))
@@ -137,6 +137,7 @@ class Plan {
       const a = await vscode.window.showQuickPick([{ label: tr('Let iDev Choose'), k: '' }, ...Object.entries(chat.AGENTS).map(([k, label]) => ({ label, k }))], { title: tr('Find Loopholes: Which AI?'), placeHolder: tr("It only reads. Uses one turn of that plan's quota.") }); if (!a) return
       return this.work(tr('An AI is looking for wrong results that the conditions would pass. This can take several minutes…'), () => this.idev('loopholes', ...(a.k ? [a.k] : []), ...(m.ref ? [m.ref] : [])))
     }
+    if (m.do === 'harmless') return call('skip', m.id, String(m.n))
     if (m.do === 'hole') return ['take', 'skip'].includes(m.op) && call(m.op, m.id, String(m.n), ...(m.op === 'take' && m.text && text(m.text) ? [text(m.text)] : []))
     if (m.do === 'task') { // View Changes, Review, Merge…: đúng các lệnh của cây bên trái
       if (!['show', 'diff', 'check', 'review', 'merge', 'reply', 'stop', 'drop'].includes(m.op)) return

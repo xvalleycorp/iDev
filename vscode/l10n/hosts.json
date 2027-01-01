@@ -288,5 +288,19 @@
 "{0} files changed, that is a lot to review",
 "{0} before the last change",
 "{0} item has a condition or a check that a wrong result would pass|{0} items have a condition or a check that a wrong result would pass",
-"its answer had no line iDev can read"
+"its answer had no line iDev can read",
+"{0} item has a check that did not notice a small flaw planted in the code|{0} items have a check that did not notice a small flaw planted in the code",
+"flipped a comparison",
+"moved a limit by one",
+"swapped and/or",
+"flipped true and false",
+"changed a number by one",
+"removed a not from a check",
+"left out a step",
+"the code its tasks wrote has no place for a simple flaw",
+"none of the code its tasks wrote is still there",
+"the check did not pass a second time on the same code, so it cannot be tested this way",
+"stopped after {0} minutes",
+"the check takes too long to run it again and again",
+"the check also failed on code without a flaw, so it cannot be tested this way"
 ]

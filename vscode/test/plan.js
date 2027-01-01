@@ -46,7 +46,11 @@ exports.run = async () => {
     await vscode.commands.executeCommand('idev.plan', { data: { ...t.data, plan: { file: 'docs/ROADMAP.md', key: 'G1' } } }); await nap(3500); await ask('5-holds')
     const md = () => fs.readFileSync(require('path').join(require('path').dirname(process.env.IDEV_TEST_IDEV), 'home/Labs/dat-lich/docs/ROADMAP.md'), 'utf8')
     await ask('web:Accept'); check('Accept writes the choice into the plan', await until(() => /quyết: Giờ hiện theo múi giờ/.test(md()), 15000)); await nap(2500)
-    await ask('web:Check Again'); await nap(6000); await ask('6-proved')
+    await ask('web:Check Again'); await nap(6000); await ask('6-proved') // nút chung ở đầu trang; hết mục cũ thì nó biến mất, còn nút của riêng G1
+    await ask('web:Check Again'); await nap(1500); await ask('7-planting'); await nap(18000); await ask('7-planted')
+    const planted = () => { const d = require('path').join(require('path').dirname(process.env.IDEV_TEST_IDEV), 'home/.idev/proofs/dat-lich'), n = fs.readdirSync(d).filter(x => x.startsWith('plant-')).sort().at(-1); return n ? JSON.parse(fs.readFileSync(require('path').join(d, n, 'task.json'), 'utf8')) : {} }
+    check('Check Again also plants flaws', planted().flaws?.length === 2 && planted().flaws.every(f => !f.caught), JSON.stringify(planted()))
+    await ask('web:It Does No Harm'); check('It Does No Harm takes one out', await until(() => planted().flaws.filter(f => f.harmless).length === 1, 15000), JSON.stringify(planted())); await nap(2500); await ask('8-harmless')
     say('END ok')
   } catch (e) { say('END', e.stack) }
 }
