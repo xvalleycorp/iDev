@@ -403,6 +403,48 @@ a.verify = quick; idev("plan", "prove", F + "#L1"); a.verify = real; pl = item("
 check("no two versions of a file share a second, or Python would run the old one", pl["caught"] == pl["tried"] > 0 and len(stamps) == 3 + pl["tried"] and len(set(stamps[1:])) == 2 + pl["tried"], (stamps, pl))
 a.verify = shaky; c = idev("plan", "prove", F + "#L1"); a.verify = real
 check("a check that also fails on good code proves nothing about flaws", "also failed on code without a flaw" in c[1] and item("L1")["planted"]["tried"] == 0 and item("L1")["planted"]["note"], (c, item("L1")["planted"]))
+# ---- bằng chứng mạnh tới đâu
+step = lambda name: next((x["n"] for x in look()["strength"]["ladder"] if x["got"] == name), 0)
+W = a.weights; J = {"text": "a", "cmd": "c", "item": 0}
+(home / "w").mkdir(); (home / "w/t.py").write_text("x\n" * 5); (home / "w/(tabs)").mkdir(); (home / "w/(tabs)/[id].test.tsx").write_text("x\n"); subprocess.run("git init -q; git add .", shell=True, cwd=home / "w")
+def judged(answer, n=1): return W.read(home / "w", answer, [J] * n)
+check("a level counts only with a place that exists", [judged(f"CONDITION 1: ALL - 0 tới 3\nAT 1: {at_}")["rows"][0]["got"] for at_ in ("t.py:5", "`t.py:2`, x.py:1", "t.py:99", "x.py:1", "../w/t.py:1", "", "(tabs)/[id].test.tsx:1", "(t.py:3)", f"{home}/w/t.py:1, /etc/hosts.x:1, ../y.py:1")] == ["all", "all", *["unsure"] * 4, "all", "all", "all"])
+check("two different levels, or none of its reasons, are no answer", [judged(x + "\nAT 1: t.py:1")["rows"][0]["got"] for x in ("CONDITION 1: ALL - x\nCONDITION 1: FEW - y", "CONDITION 1: SURE", "CONDITION 1: **MANY** — 500 giỏ")] == ["unsure", "unsure", "many"])
+r_ = judged("**CONDITION 1:** SURE - kiểu không chứa được\nAT 1: ./t.py:1\nBEYOND 1: x\nTEST 1: y\nCONDITION 9: ALL - x", 2)["rows"]
+check("what is sure needs no test, and what was not answered is not guessed", (r_[0]["got"], r_[0]["beyond"], r_[0]["test"], r_[1]["got"], len(r_)) == ("sure", "", "", "unsure", 2), r_)
+idev("plan", "prove", F + "#L1"); idev("plan", "prove", F + "#L2"); before = look()["strength"]; was_ = (item("L1")["state"], item("L2")["state"])
+check("evidence nobody has read is counted as just that", before["left"] >= 2 and step("unweighed") >= 2 and item("L1")["weighed"] is None and before["last"] is None, (before, was_))
+others = [i["ref"] for b in look()["books"] for i in b["items"] if i["weigh"] and not i["ref"].startswith(F)]
+turns(["true", """CONDITION 1: FEW - rút 3, 9, 5 và 0 khi có 5
+AT 1: docs/plans/plant.md:3, src/han.py:6
+BEYOND 1: số dư bằng 0
+TEST 1: mọi cặp số dư và số rút từ 0 tới 20, 441 cặp, so với luật: được khi 0 < rút <= số dư
+CONDITION 2: NONE - chỉ xem có tệp
+AT 2: src/ga.js:1"""])
+c = idev("plan", "weigh", F); sent = got()[0]; l1, l2 = item("L1"), item("L2"); wid = (l1["weighed"] or {"id": "x"})["id"]
+check("one file at a time, each condition with its command, and the files behind it", c[0] == 0 and "CONDITION 1: không rút quá số dư" in sent[1] and better in sent[1] and "CONDITION 2: L2 Có tệp" in sent[1] and "src/han.py" in sent[1] and "CONDITION 3" not in sent[1], (c, sent))
+check("the AI that wrote least reads", sent[0] == "agy", sent[0])
+check("its words, its place and its proposal are kept", [(r["got"], r["at"][-1]["file"], bool(r["test"])) for i in (l1, l2) for r in i["weighed"]["rows"]] == [("few", "src/han.py", True), ("none", "src/ga.js", False)], (l1["weighed"], l2["weighed"]))
+check("the command says it plainly", "a few examples, rút 3, 9, 5" in c[1] and "src/han.py:6" in c[1] or "plant.md:3" in c[1] and "not tried: số dư bằng 0" in c[1] and f"skip {wid} N" in c[1], c)
+check("a finding, not a gate: no state moves", (l1["state"], l2["state"]) == was_ and (step("few"), step("none")) == (1, 1) and look()["strength"]["left"] == before["left"] - 2 and "passes without trying what must hold" in says(), (was_, l1["state"], l2["state"], look()["strength"], says()))
+c = idev("plan", "weigh", F); check("nothing is read twice for nothing", c[0] == 1 and "nothing to weigh" in c[2], c)
+turns(["mkdir -p tests; echo x > tests/a", "xong"]); c = idev("task", "agy", "--plan", F + "#L1"); sent = got()[0][1]
+check("the agent that gets the item is asked for that test", "441 cặp" in sent and "số dư bằng 0" in sent and "not with a copy of the code" in sent, sent)
+subprocess.run(["git", "worktree", "remove", "--force", a.load(a.find(p, c[1]))["cwd"]], cwd=p); shutil.rmtree(a.find(p, c[1]))
+os.environ["IDEV_IN_TASK"] = "1"; c = idev("plan", "skip", wid, "1"); os.environ.pop("IDEV_IN_TASK"); check("an agent inside a task cannot turn the test down", c[0] == 1 and item("L1")["weighed"]["rows"][0]["test"], c)
+c = [idev("plan", "take", wid, "1"), idev("plan", "skip", wid, "all"), idev("plan", "skip", wid, "2")]; check("there is nothing to take, and only a proposed test can be turned down, by number", [x[0] for x in c] == [1, 1, 1] and "asked to write the test" in c[0][2], c)
+c = idev("plan", "skip", wid, "1"); r_ = item("L1")["weighed"]["rows"][0]; check("turned down, the level stays and the test goes", c[0] == 0 and (r_["got"], r_["test"]) == ("few", "") and "441 cặp" not in a.brief(p, F + "#L1", "", [], "")[0], (c, r_))
+turns(["true", "CONDITION 1: ALL - số dư và số rút từ 0 tới 20\nAT 1: src/han.py:6"]); c = idev("plan", "weigh", "claude", F + "#L1"); sent = got()[0]
+check("named, it is read again, by the AI asked for, knowing what was turned down", sent[0] == "claude" and "do not propose them again" in sent[1] and "441 cặp" in sent[1] and step("all") == 1 and step("few") == 0 and item("L2")["weighed"], (c, sent, look()["strength"]))
+missed_ = item("L1")["planted"]; check("an AI's word and a flaw that got past are set against each other", bool(missed_ and missed_["missed"]) == ("said to have every case tried" in says()), (missed_, says()))
+turns(["true", "Tôi không rõ."]); c = idev("plan", "weigh", "agy", F + "#L1"); check("an answer without a readable line is a failure, and the last good one stands", c[0] == 1 and "no line iDev can read" in c[2] and item("L1")["weighed"]["rows"][0]["got"] == "all" and look()["strength"]["last"]["state"] == "failed", (c, item("L1")["weighed"]))
+now_ = (p / F).read_text(); (p / F).write_text(now_.replace("không rút quá số dư", "không rút quá hạn")); check("new words need a new look", item("L1")["weighed"] is None, item("L1")["weighed"])
+(p / F).write_text(now_.replace("not rut(5, 9)", "not rut(5, 8)")); check("so does another check", item("L1")["weighed"] is None, item("L1")["weighed"]); (p / F).write_text(now_)
+sh("echo 1 > src/khac.js; git add .; git commit -qm khac"); check("code of other items does not end it", item("L1")["weighed"] and item("L2")["weighed"] is None, (item("L1")["weighed"], item("L2")["weighed"]))
+sh("echo '# x' >> src/han.py; git add .; git commit -qm han"); check("its own code does", item("L1")["weighed"] is None and step("all") == 0, item("L1")["weighed"])
+check("a check that has to run again is not weighed", item("L2")["state"] == "stale" and not item("L2")["weigh"], item("L2")["state"])
+idev("plan", "prove", F + "#L1"); check("proving it again does not bring back what was said about older code", item("L1")["weigh"] and item("L1")["weighed"] is None and look()["strength"]["left"] >= 1, item("L1")["weighed"])
+c = idev("plan", "weigh", "docs/plans/holes.md#H2"); check("without a passing check there is nothing to weigh", c[0] == 1 and "Prove it first" in c[2], c)
 late = [f.name for f in [Path(at), *Path(at).parent.glob("idev_*.py")] if "\nfrom __future__ import annotations\n" not in f.read_text()]
 check("every part also starts on Python 3.9, which macOS comes with", not late, late)
 shutil.rmtree(home, ignore_errors=True)

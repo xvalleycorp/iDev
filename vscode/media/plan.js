@@ -17,6 +17,9 @@ const BEHIND = { check: { pass: tr('its check passes'), fail: tr('its check fail
 const since = old => !old.length ? '' : old.includes('what must hold') ? tr(', before this was reworded') : tr(', before the code changed')
 const behind = g => { const w = BEHIND[g.by]?.[g.got]; return !w ? g.check ? tr('its check has not run') : tr('nothing checks this') : `${w.call ? w(AGENTS[g.who] || g.who) : w}${since(g.old)}` }
 const MORE = 150
+// Bằng chứng thử tới đâu, mạnh tới yếu.
+const REACH = { sure: tr('The code leaves no room for a wrong result'), all: tr('Every case tried, inside a stated limit'), many: tr('Many cases tried, not all'), few: tr('A few examples tried'), none: tr('The check passes without trying this'), unsure: tr('An AI read the tests and could not tell'),
+  unweighed: tr('The check passes, nobody has looked how much it tries'), read: tr('No check, an AI read the code'), nothing: tr('Nothing that counts today') }
 
 let P = null, only = null, busyText = '', kept = api.getState() || {}
 const openFiles = new Set(kept.files || []), openItems = new Set(kept.items || []), typed = new Map(), shown = new Map()
@@ -78,6 +81,15 @@ function flaw(id, f) {
     el('div', 'row', button(tr('It Does No Harm'), 'small', () => post('harmless', { id, n: f.n }))))
 }
 
+// Lệnh kiểm đạt thì đã thử tới đâu: lời của AI đã đọc test, kèm chỗ nó thấy và bài test nó đề xuất.
+function reach(i, text) {
+  const r = i.weighed?.rows.find(r => r.text === text); if (!r) return ''
+  const at = r.at[0]
+  return el('div', 'reach', el('div', r.got === 'none' ? 'weak' : '', `${REACH[r.got]}: `, el('span', 'soft', r.got === 'unsure' ? heard(r.why) : r.why, ' ', at ? path(`${at.file}:${at.line}`, at.file, at.line) : '')),
+    r.beyond ? el('div', 'soft', tr('Nothing tries this: {0}', r.beyond)) : '',
+    r.test ? el('div', 'ask', el('p', '', tr('A test would settle more')), el('div', '', r.test), el('div', 'row', button(tr('Not Worth It'), 'small', () => post('skip', { id: i.weighed.id, n: String(r.n) })))) : '')
+}
+
 function planted(i) {
   const p = i.planted, g = i.gates?.check
   if (!p) return g?.got === 'pass' && !g.old.length && i.tasks.some(t => t.merged) ? line(tr('Planted flaws'), el('div', 'soft', tr('Nobody has tried whether this check notices when the code is wrong. Check Again does that.'))) : ''
@@ -95,10 +107,11 @@ function actions(i, t) {
     got.push(go('reply', tr('Reply to Agent')))
   }
   if (!live && ['todo', 'doing', 'broken', 'disputed', 'stale', 'open', 'claimed'].includes(i.state)) got.push(button(['todo', 'doing'].includes(i.state) ? tr('Give to Agent') : tr('Have an Agent Fix It'), i.state === 'todo' ? 'main' : '', () => post('give', { ref: i.ref, title: i.title })))
-  if (!live && ['holds', 'merged'].includes(i.state) && i.planted?.missed.length) got.push(button(tr('Have an Agent Add Tests'), 'main', () => post('give', { ref: i.ref, title: i.title })))
+  if (!live && ['holds', 'merged'].includes(i.state) && (i.planted?.missed.length || i.weighed?.rows.some(r => r.test))) got.push(button(tr('Have an Agent Add Tests'), 'main', () => post('give', { ref: i.ref, title: i.title })))
   if (!live && i.kind === 'box' && i.mark !== 'done' && i.mark !== 'cut') got.push(button(tr('Find Loopholes'), '', () => post('loopholes', { ref: i.ref })))
   if (['stale', 'open', 'broken', 'claimed', 'holds', 'merged', 'disputed'].includes(i.state)) {
     if (i.check || Object.keys(i.own).length || i.history.some(h => h.name === 'check')) got.push(button(tr('Check Again'), i.state === 'stale' || i.state === 'broken' ? 'main' : '', () => post('prove', { ref: i.ref })))
+    if (i.weigh) got.push(button(tr('Weigh the Evidence'), '', () => post('weigh', { ref: i.ref })))
     got.push(button(tr('Challenge'), '', () => post('challenge', { ref: i.ref })))
   }
   if (i.mark === 'cut') got.push(button(tr('Reopen'), '', () => post('undo', { ref: i.ref })))
@@ -110,13 +123,14 @@ function detail(i) {
   const t = i.tasks.at(-1), box = el('div', 'detail'), file = i.ref.slice(0, i.ref.lastIndexOf('#'))
   if (i.asks.length) box.append(el('div', 'ask', ...i.asks.map(q => el('p', '', q)), field('answer' + i.ref, tr('Your answer'), tr('Answer'), text => post('answer', { ref: i.ref, text }), true), el('p', 'soft', t && !t.merged && t.questions?.length ? tr('Goes into the plan as a decision, and {0} continues.', AGENTS[t.agent]) : tr('Goes into the plan as a decision.'))))
   if (i.from.length) box.append(line(tr('From'), ...i.from.map(f => el('div', '', /^[\w./ -]+\.\w+(#.*)?$/.test(f) ? path(f, f.split('#')[0]) : f))))
-  if (i.goals.length) box.append(line(tr('Must hold'), ...i.goals.map((g, n) => el('div', 'must', el('i', `dot ${g.got}${g.old.length ? ' old' : ''}`), el('div', '', g.text, el('span', `tag ${g.got}`, behind(g)), g.check ? el('div', '', el('code', '', g.check)) : '', g.was ? el('div', 'soft', tr('It was checked as: {0}', g.was)) : '', g.note ? el('div', 'soft', g.note) : ''),
+  if (i.goals.length) box.append(line(tr('Must hold'), ...i.goals.map((g, n) => el('div', 'must', el('i', `dot ${g.got}${g.old.length ? ' old' : ''}`), el('div', '', g.text, el('span', `tag ${g.got}`, behind(g)), g.check ? el('div', '', el('code', '', g.check)) : '', g.was ? el('div', 'soft', tr('It was checked as: {0}', g.was)) : '', g.note ? el('div', 'soft', g.note) : '', reach(i, g.text)),
     i.kind === 'box' && !g.check ? button(tr('Add Check'), 'small', () => post('goal', { ref: i.ref, n: n + 1, text: g.text })) : ''))))
   if (i.loopholes?.length) box.append(line(tr('Loopholes'), ...i.loopholes.map(hole)))
   else if (i.probed) box.append(line(tr('Loopholes'), el('div', 'soft', i.probed.unsure ? tr('{0} read the conditions {1} and could not tell for {2} of them.', AGENTS[i.probed.by], ago(i.probed.when), i.probed.unsure) : tr('{0} looked {1} for a wrong result that these conditions would pass. None is open.', AGENTS[i.probed.by], ago(i.probed.when)), ' ', button(tr('What It Was Given and Said'), 'link', () => post('saw', { id: i.probed.id })))))
   const rows = (t?.rows || []).filter(r => !i.must.includes(r.text)) // điều chủ chỉ dặn riêng cho lần giao này
   if (rows.length) box.append(line(i.goals.length ? tr('For this task') : tr('Must hold'), ...rows.map(r => el('div', '', r.text, r.got ? el('span', `tag ${r.got}`, { pass: tr('reviewer: holds'), fail: tr('reviewer: fails'), hidden: tr('review hidden'), unchecked: tr('reviewer: not checked'), unclear: tr('reviewer: unclear') }[r.got] || r.got) : '', r.why ? el('div', 'soft', r.why) : ''))))
-  if (i.check && !(i.goals.length === 1 && i.goals[0].check === i.check)) box.append(line(tr('Check'), el('code', '', i.check)))
+  if (i.check && !(i.goals.length === 1 && i.goals[0].check === i.check)) box.append(line(tr('Check'), el('code', '', i.check), i.must.length ? '' : reach(i, i.title)))
+  if (i.weighed) box.append(line(tr('Strength'), el('div', 'soft', tr('{0} read the tests {1}. This is its judgement, not a proof.', AGENTS[i.weighed.by], ago(i.weighed.when)), ' ', button(tr('What It Was Given and Said'), 'link', () => post('saw', { id: i.weighed.id })))))
   if (i.rests.length) box.append(line(tr('Rests on'), ...i.rests.map(r => el('div', '', r.ref ? button(r.title, 'link', () => jump(r.ref)) : r.text, el('span', 'tag', r.ref ? WORD[r.state] || r.state : tr('not in the plans'))))))
   if (i.trust.length || i.under?.length) box.append(line(tr('On trust'), ...i.trust.map(x => el('div', '', x)), ...(i.under || []).map(x => el('div', '', x.kind === 'said' ? x.say : heard(x.say), ' ', button(tr('through {0}', x.title), 'link soft', () => jump(x.ref))))))
   const made = i.tasks.flatMap(t => (t.decided || []).map(d => ({ d, by: t.agent }))).filter(x => !i.said.some(s => s.includes(x.d)))
@@ -204,11 +218,16 @@ function draw() {
   const early = !lp || !lp.left && !lh ? '' : el('section', '', el('h2', '', tr('Before work starts')), el('p', '', lh?.state === 'running' ? tr('{0} is on it, started {1}.', AGENTS[lh.agent], ago(lh.when)) : lh && lh.state !== 'done' ? tr('The last one did not finish: {0}', heard(lh.error)) : tr('An AI looks for wrong results that your conditions or checks would still pass, so you can fix the words first.')),
     lp.left ? el('p', 'soft', trn(lp.left, '{0} open item has conditions nobody tried this on.|{0} open items have conditions nobody tried this on.')) : '',
     lp.left && lh?.state !== 'running' ? el('div', 'row', button(tr('Find Loopholes'), '', () => post('loopholes'))) : '')
+  const st = plan.strength, sl = st?.last
+  const strong = !st?.ladder.length ? '' : el('section', '', el('h2', '', tr('How strong is the evidence')), el('p', 'soft', tr('What the conditions of finished work rest on, strongest first.')),
+    el('ul', 'ladder', ...st.ladder.map(x => el('li', '', el('b', '', String(x.n)), button(REACH[x.got], 'link', () => { only = { name: x.got, refs: new Set(x.refs) }; draw(); document.getElementById('plan').scrollIntoView() })))),
+    sl?.state === 'running' ? el('p', '', tr('{0} is on it, started {1}.', AGENTS[sl.agent], ago(sl.when))) : sl && sl.state !== 'done' ? el('p', '', tr('The last one did not finish: {0}', heard(sl.error))) : '',
+    st.left && sl?.state !== 'running' ? el('div', 'row', button(tr('Weigh the Evidence'), '', () => post('weigh'))) : '')
   main.replaceChildren(tabs(),
     el('header', '', el('div', '', el('p', 'soft', tr('{0} on {1}{2}', P.name, P.host, plan.head ? tr(', at {0}', plan.head.slice(0, 7)) : '')), el('h1', '', L10N.first(big)), el('p', 'lead', small)), el('div', 'row', c.stale || c.broken ? button(tr('Check Again'), 'main', () => post('prove')) : '', button(tr('Refresh'), '', () => post('refresh')))),
     bar, chips,
     ...(first.length && !only ? [el('section', 'you', el('h2', '', tr('Needs you')), ...first.slice(0, 12).map(row), first.length > 12 ? button(tr('All {0}', first.length), 'link', () => { only = { name: tr('Needs you'), states: YOU }; draw() }) : '')] : []),
-    ...(only ? [] : [el('div', 'two', seen, early, doubt, ...(plan.trust.length ? [trusted(plan.trust)] : []))]), el('div', '', ...plan.books.map(book)))
+    ...(only ? [] : [el('div', 'two', seen, early, strong, doubt, ...(plan.trust.length ? [trusted(plan.trust)] : []))]), el('div', '', ...plan.books.map(book)))
   main.lastChild.id = 'plan'
   document.scrollingElement.scrollTop = at
   if (on) { const t = [...document.querySelectorAll('[data-key]')].find(n => n.dataset.key === on); if (t) { t.focus(); if (pos != null) t.setSelectionRange(pos, pos) } }

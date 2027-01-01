@@ -302,5 +302,11 @@
 "the check did not pass a second time on the same code, so it cannot be tested this way",
 "stopped after {0} minutes",
 "the check takes too long to run it again and again",
-"the check also failed on code without a flaw, so it cannot be tested this way"
+"the check also failed on code without a flaw, so it cannot be tested this way",
+"it gave no answer",
+"it named no place that exists",
+"it did not say what is tried",
+"it said two different things",
+"{0} item has a check that passes without trying what must hold, says the AI that read it|{0} items have a check that passes without trying what must hold, says the AI that read it",
+"{0} item was said to have every case tried, yet the check did not notice a planted flaw|{0} items were said to have every case tried, yet the check did not notice a planted flaw"
 ]

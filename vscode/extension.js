@@ -196,7 +196,7 @@ const job = t => {
   let [i, c, word] = STATE[t.state] || STATE.lost; word = word()
   if (t.state === 'done' && t.questions?.length) [i, c, word] = ['question', 'list.warningForeground', tr('needs your answer')]
   else if (t.merged) word = tr('merged')
-  return node({ review: tr('Review'), challenge: tr('Challenge'), doubt: tr('Second Opinion'), loophole: tr('Loopholes') }[t.kind] || t.title, {
+  return node({ review: tr('Review'), challenge: tr('Challenge'), doubt: tr('Second Opinion'), loophole: tr('Loopholes'), weigh: tr('Evidence') }[t.kind] || t.title, {
     id: t.host + t.id, data: t, iconPath: icon(i, c), description: `${AGENTS[t.agent]} · ${word}`,
     tooltip: [t.title, tr('{0} on {1}', t.id, t.host), t.error, t.branch].filter(Boolean).join('\n'),
     contextValue: `task ${t.state === 'running' ? 'running' : 'ended'}${t.write ? ' write' : ''}`,
@@ -213,7 +213,7 @@ function sessionGroup(all, id, d, count) {
 }
 
 function taskGroup(all, id, d, count) {
-  all = all.filter(t => !['sweep', 'doubt', 'map', 'built', 'refute', 'loophole'].includes(t.kind) || t.state === 'running') // kết quả dọn plan nằm ở trang Plan
+  all = all.filter(t => !['sweep', 'doubt', 'map', 'built', 'refute', 'loophole', 'weigh'].includes(t.kind) || t.state === 'running') // kết quả dọn plan nằm ở trang Plan
   if (!all.length) return []
   // Lời soát nằm dưới việc nó soát. Việc đã gộp hay chỉ hỏi đáp thì xuống Finished.
   const under = new Map(), tops = []

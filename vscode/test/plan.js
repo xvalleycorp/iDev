@@ -51,6 +51,12 @@ exports.run = async () => {
     const planted = () => { const d = require('path').join(require('path').dirname(process.env.IDEV_TEST_IDEV), 'home/.idev/proofs/dat-lich'), n = fs.readdirSync(d).filter(x => x.startsWith('plant-')).sort().at(-1); return n ? JSON.parse(fs.readFileSync(require('path').join(d, n, 'task.json'), 'utf8')) : {} }
     check('Check Again also plants flaws', planted().flaws?.length === 2 && planted().flaws.every(f => !f.caught), JSON.stringify(planted()))
     await ask('web:It Does No Harm'); check('It Does No Harm takes one out', await until(() => planted().flaws.filter(f => f.harmless).length === 1, 15000), JSON.stringify(planted())); await nap(2500); await ask('8-harmless')
+    const home = require('path').join(require('path').dirname(process.env.IDEV_TEST_IDEV), 'home'), runs = () => { const d = require('path').join(home, '.idev/tasks/dat-lich'); return fs.readdirSync(d).map(n => JSON.parse(fs.readFileSync(require('path').join(d, n, 'task.json'), 'utf8'))).filter(t => t.kind === 'weigh' && t.rows) }
+    fs.writeFileSync(require('path').join(home, 'turns'), JSON.stringify([['true', 'CONDITION 1: FEW - một giờ còn trống và một giờ đã qua\nAT 1: src/book.js:2\nBEYOND 1: giờ trùng đúng lúc bấm\nTEST 1: mọi cặp giờ bắt đầu và giờ hiện tại trong 24 khung, có và không có người đặt, 1152 trường hợp, so với luật: còn trống khi chưa tới giờ và chưa ai đặt\nCONDITION 2: NONE - chỉ tìm chữ ok trong tệp\nAT 2: src/slot.js:1']]))
+    ask('web:Weigh the Evidence'); await nap(2500); await ask('9-pick'); await vscode.commands.executeCommand('workbench.action.acceptSelectedQuickOpenItem')
+    check('Weigh the Evidence reads the tests', await until(() => runs().length === 1 && runs()[0].rows[0].got === 'few', 30000), JSON.stringify(runs())); await nap(4000); await ask('9-weighed')
+    await ask('web:Not Worth It'); check('Not Worth It drops the proposed test', await until(() => runs()[0]?.rows[0].took === 'no', 15000), JSON.stringify(runs())); await nap(2500); await ask('9-dropped')
+    await ask('web:A few examples tried'); await nap(800); await ask('10-level')
     say('END ok')
   } catch (e) { say('END', e.stack) }
 }

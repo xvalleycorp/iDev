@@ -8,7 +8,7 @@ const { tr } = words
 let ctx, o
 const tabs = new Map()
 const key = t => `${t.host}\n${t.id}`
-const kind = k => ({ review: tr('Review'), challenge: tr('Challenge'), doubt: tr('Second Opinion'), sweep: tr('Plan Sweep'), loophole: tr('Loopholes') })[k]
+const kind = k => ({ review: tr('Review'), challenge: tr('Challenge'), doubt: tr('Second Opinion'), sweep: tr('Plan Sweep'), loophole: tr('Loopholes'), weigh: tr('Evidence') })[k]
 
 class TaskView {
   constructor(panel, t) {

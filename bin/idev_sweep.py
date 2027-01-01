@@ -49,7 +49,7 @@ def sweep_text(book: dict, items: list[dict], commits: list[str]) -> str:
 
 def real(project: Path, places: list[dict]) -> list[dict]:
     """Chỗ nào AI nêu mà có thật trong dự án: tệp git đang giữ, và dòng nằm trong tệp."""
-    names = {p["file"] for p in places}
+    names = {n for p in places if (n := p["file"]) and n[0] != "/" and ".." not in n.split("/")}  # một tên ngoài dự án là git từ chối cả lượt
     p = subprocess.run(["git", "ls-files", "-z", "--", *names], cwd=project, capture_output=True, text=True) if names else None
     kept, size = set(p.stdout.split("\0")) if p and p.returncode == 0 else set(), {}
     for n in names & kept:
