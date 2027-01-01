@@ -334,6 +334,9 @@ check("the task has its worktree there", (homes["two"] / ".idev/work/cafe/0102-b
 tint = lambda h: json.loads((homes[h] / ".idev/colors.json").read_text())
 check("colors went along", tint("two") == {f"project:{new}": "blue", f"chat:{m}": "blue"} and tint("one") == {f"project:{home}": "blue"}, (tint("one"), tint("two")))
 check("no marks left", not [f for h in homes.values() for f in (h / ".idev/lent").glob("cafe*")])
+probe = "import sys; sys.path.insert(0, 'bin'); import idev_lend as l\ndef old(act, root, **more): raise l.Wrong(sys.argv[1])\nl.hub = old; l.fade(l.Path('/x'))"
+tried = [subprocess.run([sys.executable, "-c", probe, w], cwd=Path(__file__).resolve().parents[2], capture_output=True).returncode for w in ("unknown request fade", "down")]
+check("a hub from before this version does not stop the cleanup, other trouble does", tried[0] == 0 and tried[1] != 0, tried)
 other = homes["one"] / "Labs/thư mục/cafe mới"
 code, out, err = run("move", "cafe", "one", str(other))
 check("move: back again, to a folder of another name", code == 0 and "a" in files(other) and not new.exists() and run("where", "cafe")[1].strip() == f"one:{other}" and run("run", "cafe", "--", "pwd")[1].strip().endswith("cafe mới"), (out, err))

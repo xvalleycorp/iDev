@@ -556,6 +556,15 @@ def hub(act: str, root: Path, **more) -> object:
     return json.loads(p.stdout)
 
 
+def fade(root: Path):
+    """Gỡ màu của dự án ở máy này. Hub cũ còn bận phiên khác thì chưa biết việc này: để lại vài màu không dùng, không chặn việc dọn."""
+    try:
+        hub("fade", root)
+    except Wrong as e:
+        if "unknown request" not in str(e):
+            raise
+
+
 def users(root: Path, stop: bool = False) -> list[tuple[int, str]]:
     """Tiến trình của người dùng này đang đứng trong thư mục. stop: sắp dừng chúng, nên từ chối nếu chính lệnh này được gọi từ trong đó."""
     got, pid, name = [], 0, ""
@@ -727,7 +736,7 @@ def drop(name: str) -> dict:
     if was.get("state") != "copying":
         return {"left": []}
     root, had = Path(was["root"]), set(was["had"])
-    hub("fade", root)
+    fade(root)
     hub("forget", root)
     for p in sorted(traces(root), key=lambda p: -len(p.parts)):
         if str(p) not in had and os.path.lexists(p):
@@ -760,7 +769,7 @@ def trash(p: Path) -> str:
 def retire(root: Path, name: str) -> dict:
     """Dự án đã ở hẳn máy khác và đủ mọi thứ: bản cũ, session và task của nó vào Thùng rác. Đứt giữa chừng thì làm lại được."""
     users(root, stop=True)
-    hub("fade", root)
+    fade(root)
     hub("forget", root)
     bag, past, trees = BASE / "lent" / f"{name} sessions", histories(root), worktrees(root)
     if (BASE / "cost.db").exists():  # lịch sử Claude Code được tính ở máy mới, nên ở đây thôi tính
