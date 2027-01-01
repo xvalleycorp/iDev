@@ -30,8 +30,10 @@ sys.dont_write_bytecode = True
 import idev_built as built  # noqa: E402
 import idev_deliver as deliver  # noqa: E402
 import idev_loophole as loop  # noqa: E402
+import idev_weigh as weights  # noqa: E402
 import idev_plan as plans  # noqa: E402
 import idev_extras as extras  # noqa: E402
+import idev_plant as plant  # noqa: E402
 import idev_route as route  # noqa: E402
 import idev_sweep as sweeps  # noqa: E402
 
@@ -327,8 +329,23 @@ def linux_fence(project: Path, cwd: Path, own: list[Path], words: list[str]) -> 
     return [*cmd, "--"]
 
 
-def verify(d: Path, info: dict, env: dict) -> tuple[str, dict]:
-    """Chạy lệnh kiểm trên commit đang có của worktree: (lỗi, kết quả để lưu)."""
+def bounded(cmd: list[str], limit: float, **more) -> int:
+    """Chạy trong nhóm riêng và dọn cả nhóm khi xong: mã cài lỗi có thể lặp mãi, hay để lại server cho lần sau vấp phải."""
+    p = subprocess.Popen(cmd, start_new_session=True, **more)
+    try:
+        return p.wait(limit)
+    except subprocess.TimeoutExpired:
+        return 124
+    finally:
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+        p.wait()
+
+
+def verify(d: Path, info: dict, env: dict, limit: float = 0) -> tuple[str, dict]:
+    """Chạy lệnh kiểm trên commit đang có của worktree: (lỗi, kết quả để lưu). Có limit (giây) thì cắt khi quá giờ và không đọc nhật ký sandbox."""
     cwd = Path(info["cwd"])
     tip = git(cwd, "rev-parse", "HEAD", check=False)  # kết quả kiểm chỉ đúng cho commit này
     project, cache = Path(info["root"]), BASE / "cache" / Path(info["root"]).name
@@ -356,13 +373,14 @@ def verify(d: Path, info: dict, env: dict) -> tuple[str, dict]:
         wall = linux_fence(project.resolve(), cwd.resolve(), [tmp, cache.resolve()], words)
     sh_bin = "/bin/zsh" if sys.platform == "darwin" and Path("/bin/zsh").exists() else (shutil.which("bash") or "/bin/sh")
     with open(d / "check.log", "w") as log:
-        rc = subprocess.run([*wall, sh_bin, "-lc", info["check"]], cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log).returncode
+        cmd, more = [*wall, sh_bin, "-lc", info["check"]], {"cwd": cwd, "env": env, "stdin": subprocess.DEVNULL, "stdout": log, "stderr": log}
+        rc = bounded(cmd, limit, **more) if limit else subprocess.run(cmd, **more).returncode
     for p in (tmp, *own):
         shutil.rmtree(p, ignore_errors=True)
     # Mọi thứ cần giữ đã commit từ trước, còn lại chỉ là rác của lệnh kiểm.
     git(cwd, "checkout", "-q", "--", ".", check=False)
     git(cwd, "clean", "-fdq", check=False)
-    return f"check failed (exit {rc})" if rc else "", {"check_rc": rc, "check_at": tip, "blocked": blocked(tag, since, bool(rc)) if (wall and sys.platform == "darwin") else []}
+    return f"check failed (exit {rc})" if rc else "", {"check_rc": rc, "check_at": tip, "blocked": blocked(tag, since, bool(rc)) if (wall and sys.platform == "darwin" and not limit) else []}
 
 
 def without(d: Path, info: dict, env: dict, took: float) -> dict:
@@ -515,6 +533,9 @@ def run(d: Path):
             new = read_claims("" if error else (d / f"answer-{info['turns']}.md").read_text(), info["claims"])
         if info["kind"] == "loophole" and not error:
             new = loop.read((d / f"answer-{info['turns']}.md").read_text(), info["asked"], len(info["items"]))
+            error = "" if new.pop("heard") else "its answer had no line iDev can read"
+        if info["kind"] == "weigh" and not error:
+            new = weights.read(Path(info["root"]), (d / f"answer-{info['turns']}.md").read_text(), info["asked"])
             error = "" if new.pop("heard") else "its answer had no line iDev can read"
         if info["kind"] == "draft" and not error:
             new = deliver.read_draft((d / f"answer-{info['turns']}.md").read_text(), info["text"], info["titles"])
@@ -833,14 +854,6 @@ def show(project: Path, d: Path) -> str:
 # ------------------------------------------------------------------ cài lỗi để thử khâu kiểm và soát
 
 CODE = {".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".py", ".swift", ".go", ".rs", ".java", ".kt", ".cs", ".rb", ".php", ".c", ".cc", ".cpp", ".m"}
-FLAWS = (
-    ("flipped a comparison", r"(?<=\s)(===|!==|==|!=)(?=\s)", {"===": "!==", "!==": "===", "==": "!=", "!=": "=="}),
-    ("moved a limit by one", r"(?<=\s)(<=|>=|<|>)(?=\s)", {"<=": "<", "<": "<=", ">=": ">", ">": ">="}),
-    ("swapped and/or", r"(&&|\|\||(?<=\s)and(?=\s)|(?<=\s)or(?=\s))", {"&&": "||", "||": "&&", "and": "or", "or": "and"}),
-    ("flipped true and false", r"\b(true|false|True|False)\b", {"true": "false", "false": "true", "True": "False", "False": "True"}),
-    ("changed a number by one", r"(?<=[+*/-] )(\d+)\b", None),
-    ("removed a not from a check", r"(?<=if )(not |!(?=\w))|(?<=if \()(!(?=\w))", {"not ": "", "!": ""}),
-)
 
 
 def flaws(cwd: Path, base: str) -> list[tuple[str, int, str, str, str]]:
@@ -849,18 +862,8 @@ def flaws(cwd: Path, base: str) -> list[tuple[str, int, str, str, str]]:
     for name in git(cwd, "diff", "--name-only", "--no-renames", "--diff-filter=AM", "-z", base, "HEAD").split("\0"):
         if Path(name).suffix not in CODE or JUDGES.search(name):
             continue
-        lines = (cwd / name).read_text(errors="replace").split("\n")
-        for at, n in re.findall(r"^@@ \S+ \+(\d+)(?:,(\d+))? @@", git(cwd, "diff", "-U0", "--no-renames", base, "HEAD", "--", name), re.M):
-            for i in range(int(at) - 1, int(at) - 1 + int(n or 1)):
-                line = lines[i]
-                if line.strip().startswith(("//", "#", "*", "/*", "--", "import ", "from ", "using ")):
-                    continue
-                for kind, find, swap in FLAWS:
-                    for m in re.finditer(find, line):
-                        before = line[:m.start()]
-                        if any(before.count(q) % 2 for q in "\"'`") or "//" in before:
-                            continue  # trong chuỗi hay chú thích
-                        got.append((name, i + 1, kind, line, before + (swap[m[0]] if swap else str(int(m[0]) + 1)) + line[m.end():]))
+        ours = [n for at, many_ in re.findall(r"^@@ \S+ \+(\d+)(?:,(\d+))? @@", git(cwd, "diff", "-U0", "--no-renames", base, "HEAD", "--", name), re.M) for n in range(int(at), int(at) + int(many_ or 1))]
+        got += plant.bends(name, plant.text_of(cwd / name), ours)
     return got
 
 
@@ -928,9 +931,7 @@ def break_it(d: Path, info: dict, env: dict) -> tuple[str, dict]:
         return "found nothing in this task that can be broken mechanically", {}
     kind = random.choice(sorted({s[2] for s in spots}))
     name, line, _, old, bad = random.choice([s for s in spots if s[2] == kind])
-    text = (cwd / name).read_text().split("\n")
-    text[line - 1] = bad
-    (cwd / name).write_text("\n".join(text))
+    plant.bend(cwd / name, line, bad)
     git(cwd, "commit", "-q", "--no-verify", "-am", f"idev {cwd.name} ({of['agent']}), turn 1")
     _, new = verify(d, copy, env)
     must = of.get("must", [])
@@ -1307,11 +1308,13 @@ def overview(project: Path) -> dict:
     for t in all_:
         if t["kind"] == "loophole" and t["state"] == "done":
             probes.update({ref: (t, n) for n, x in enumerate(t["items"]) if (ref := of_item(books, x))})
+    planted = {ref: t for t in all_ if t["kind"] == "plant" and t["state"] == "done" and (ref := of_item(books, t["plans"][0]))}
     items = {}
     for b in books:
         for i in b["items"]:
             ref = i["ref"] = f"{b['file']}#{i['key']}"
             i["loopholes"], i["probed"] = loop.left(i, *probes.get(ref, (None, 0)))
+            i["planted"] = plant.left(i, planted.get(ref), since)
             tasks = linked.get(ref, [])
             i["history"] = history(project, i, tasks, proofs.get(ref, []), doubted.get(ref, []), since) if ref in linked or ref in proofs or ref in doubted else []
             i["tasks"] = [brief_of(project, t) for t in tasks]
@@ -1330,16 +1333,29 @@ def overview(project: Path) -> dict:
             i["asks"], (i["state"], i["say"]) = asks, judge(i, [{**t, "files_n": b.get("files", 1)} for t, b in zip(tasks, i["tasks"])], i["gates"], asks, busy)
             items[ref] = i
     lean(items)
+    weighed = {}  # lần xếp mức bằng chứng mới nhất của từng mục
+    for t in all_:
+        if t["kind"] == "weigh" and t["state"] == "done":
+            weighed.update({ref: (t, n) for n, x in enumerate(t["items"]) if (ref := of_item(books, x))})
+    for ref, i in items.items():
+        i["weigh"] = bool(weights.asks(i))
+        i["weighed"] = weights.left(i, *weighed.get(ref, (None, 0)), merged_files(linked.get(ref, [])), since)
     trust = on_trust(project, items, linked)
     pass_down(items, trust)
     last = next((t for t in reversed(all_) if t["kind"] == "challenge"), None)
-    probe = next((t for t in reversed(all_) if t["kind"] == "loophole"), None)
+    latest = lambda kind: (t := next((t for t in reversed(all_) if t["kind"] == kind), None)) and {"id": t["id"], "agent": t["agent"], "state": t["state"], "when": t.get("ended") or t["started"], "error": t["error"]}
     return {"project": project.name, "head": since.head, "dirty": len(git(project, "status", "--porcelain", check=False).splitlines()) if since.head else 0, "at": time.time(),
             "books": books, "insights": insights(project, items, linked, lost, since) + spec_news(deliver.specs(project, books)), "trust": trust, "numbers": numbers(items, linked),
             "sweep": sweeps.state(books, sweep_runs(all_), since),
             "built": built.state(project, sweep_runs(all_, "built", "refute"), [t for t in all_ if t["kind"] == "map"], since, str(project) in synced()),
-            "loophole": {"left": sum(unprobed(i) for i in items.values()), "last": probe and {"id": probe["id"], "agent": probe["agent"], "state": probe["state"], "when": probe.get("ended") or probe["started"], "error": probe["error"]}},
+            "loophole": {"left": sum(unprobed(i) for i in items.values()), "last": latest("loophole")},
+            "strength": {"ladder": weights.ladder(items), "left": sum(weights.unweighed(i) for i in items.values()), "last": latest("weigh")},
             "challenge": last and {"id": last["id"], "agent": last["agent"], "state": last["state"], "when": last.get("ended") or last["started"], "error": last["error"], "gaps": last.get("gaps", []), "old": len(since(last["seen"]))}}
+
+
+def merged_files(tasks: list[dict]) -> list[str]:
+    """Tệp mà các task đã gộp của một mục đụng tới."""
+    return sorted({n for t in tasks if t.get("merged") for n in t.get("files") or []})
 
 
 def brief_of(project: Path, t: dict) -> dict:
@@ -1385,6 +1401,10 @@ def insights(project: Path, items: dict, linked: dict, lost: list[dict], since: 
     say("warn", "{n} item{s} held once, but the code under {them} changed and nobody looked again", [r for r, i in items.items() if i["was"] == "stale" and not reworded(i)])
     say("warn", "{n} item{s} {was} checked before what must hold was reworded, so {their} evidence is about the old words", [r for r, i in items.items() if reworded(i)])
     say("warn", "{n} item{s} {have} a condition or a check that a wrong result would pass", [r for r, i in items.items() if i["loopholes"]])
+    say("warn", "{n} item{s} {have} a check that did not notice a small flaw planted in the code", [r for r, i in items.items() if i["planted"] and i["planted"]["missed"]])
+    graded = lambda i, *got: [r for r in (i["weighed"] or {"rows": []})["rows"] if r["got"] in got]
+    say("warn", "{n} item{s} {have} a check that passes without trying what must hold, says the AI that read it", [r for r, i in items.items() if graded(i, "none")])
+    say("warn", "{n} item{s} {was} said to have every case tried, yet the check did not notice a planted flaw", [r for r, i in items.items() if graded(i, "sure", "all") and i["planted"] and i["planted"]["missed"]])
     say("warn", "{n} item{s} came with an agent's own change to what the plan asks for", [r for r, i in items.items() if any(t.get("planned") for t in i["tasks"])])
     say("warn", "{n} item{s} rest{es} on another item that does not hold", [r for r, i in items.items() if i["state"] != i["was"]])
     say("warn", "{n} item{s} {have} things that must hold with nothing behind them", [r for r, i in items.items() if i["was"] == "open"])
@@ -1420,9 +1440,17 @@ def brief(project: Path, ref: str, note: str, must: list[str], check: str) -> tu
     out += ["", "Taken on trust, say so if you find it is not true:", *(f"- {x}" for x in i["trust"])] if i["trust"] else []
     out += ["", f"It builds on: {', '.join(i['needs'])}."] if i["needs"] else []
     out += ["", "Notes in the plan:", *(f"- {x}" for x in i["notes"])] if i["notes"] else []
-    ways = [h for b in overview(project)["books"] for x in b["items"] if x["ref"] == ref for h in x["loopholes"] if h["about"] != "missing"]
+    today = next((x for b in overview(project)["books"] for x in b["items"] if x["ref"] == ref), {})
+    ways, missed = [h for h in today.get("loopholes", []) if h["about"] != "missing"], (today.get("planted") or {}).get("missed", [])
     out += ["", "Another AI found wrong results that would still pass. Do not end up with one of these, and where a test can tell, add one that fails for it. The owner has not ruled on them: if avoiding one goes beyond this item, say so.",
             *(f"- {'passes the check of' if h['about'] == 'check' else 'meets the words of'} “{h['text']}”: {h['why']}" for h in ways)] if ways else []
+    out += ["", "The check of this item still passes with each of these mistakes in the code. Add tests that fail for them, in new test files, and leave the code as it is unless a test shows a real defect. "
+            "Break the code once yourself to see each test fail, then put it back. If one of them does no harm, say so instead of testing it.",
+            *(f"- {f['file']}:{f['line']}, {f['kind']}: `{f['old']}` became `{f['new']}`" for f in missed)] if missed else []
+    tests = [r for r in (today.get("weighed") or {"rows": []})["rows"] if r["test"]]
+    out += ["", "The check of this item tries only part of what must hold. Write the tests described here, in new test files, with the test tools this project already has, and have the check of this item run them. "
+            "Go through every case inside the stated limit, keep it to a few seconds, and compare each result with the simple rule, not with a copy of the code. If a test shows a real defect, fix the code and say so.",
+            *(f"- “{r['text']}”: {r['test']}" + (f" Nothing tries this yet: {r['beyond']}" if r["beyond"] else "") for r in tests)] if tests else []
     out += ["", "From the owner:", note.strip()] if note.strip() else []
     out += ["", "Do only this item. Do not edit the plan file: iDev keeps track of it."]
     parts = [check] if check else list(dict.fromkeys([*([i["check"]] if i["check"] else []), *i["own"].values()]))
@@ -1474,25 +1502,102 @@ def prove(project: Path, ref: str = "", command: str = "") -> int:
         print(f"{word}: `{cmd}` for {len(refs)} item{'s' if len(refs) > 1 else ''}" + (f" ({info.get('moot') or info['error']})" if word == "could not tell" else ""))
         if word == "FAILS":
             print((d / "check.log").read_text(errors="replace")[-1500:])
+    if ref and not bad:
+        print(try_flaws(project, ref, list(todo)))
     return 1 if bad else 0
 
 
-def run_proof(d: Path):
+def aside(d: Path, work_):
+    """Làm một việc nền trong bản nháp của mã ở `at`, rồi dọn bản nháp dù việc đó ra sao."""
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     info, env = begin(d)
     root = Path(info["root"])
     cwd, error, new = BASE / "work" / root.name / d.name, "it was interrupted", {}
     try:
         git(root, "worktree", "add", "-q", "--detach", str(cwd), info["at"])
-        error, new = verify(d, {**info, "cwd": str(cwd)}, env)
-        if new.get("check_rc"):
-            # Bản nháp thiếu gói hay sandbox chặn thì không nói được gì về mã.
-            new["moot"] = hopeless(d, new["check_rc"]) or ("the sandbox blocked " + "; ".join(new["blocked"][:3]) if new.get("blocked") else "")
+        error, new = work_(d, {**info, "cwd": str(cwd)}, env)
     finally:
         git(root, "worktree", "remove", "--force", str(cwd), check=False)
         shutil.rmtree(cwd, ignore_errors=True)
         git(root, "worktree", "prune", check=False)
         end(d, error, **new)
+
+
+def run_proof(d: Path, info: dict, env: dict) -> tuple[str, dict]:
+    error, new = verify(d, info, env)
+    if new.get("check_rc"):
+        # Bản nháp thiếu gói hay sandbox chặn thì không nói được gì về mã.
+        new["moot"] = hopeless(d, new["check_rc"]) or ("the sandbox blocked " + "; ".join(new["blocked"][:3]) if new.get("blocked") else "")
+    return error, new
+
+
+def written(cwd: Path, tasks: list[dict]) -> dict[str, list[int]]:
+    """Những dòng hôm nay còn đúng như các task này đã viết: {tệp: số dòng}. Dòng người khác viết lại sau đó thì không tính cho mục này."""
+    mine, got = set(), {}
+    for t in tasks:
+        mine |= set(git(cwd, "rev-list", t["merged_as"], f"^{t['merged_as']}^1", check=False).split())
+    for name in sorted({n for t in tasks for n in t.get("files") or []}):
+        if Path(name).suffix in CODE and not JUDGES.search(name) and (cwd / name).is_file():
+            # --incremental không in nội dung tệp, nên tệp không phải UTF-8 cũng đọc được.
+            if lines := [n for c, at, k in re.findall(r"^([0-9a-f]{40,64}) \d+ (\d+) (\d+)$", git(cwd, "blame", "--incremental", "HEAD", "--", name, check=False), re.M) if c in mine for n in range(int(at), int(at) + int(k))]:
+                got[name] = sorted(lines)
+    return got
+
+
+def run_plant(d: Path, info: dict, env: dict) -> tuple[str, dict]:
+    """Cài từng lỗi một rồi chạy mọi lệnh kiểm của mục. Lỗi chỉ tính là lọt khi không lệnh nào thấy."""
+    cwd, start_ = Path(info["cwd"]), time.time()
+    last = start_  # bản nháp vừa được tạo, có khi ngay trong giây này
+    every_ = records(Path(info["root"]))
+    ours = written(cwd, [t for t in every_ if t["id"] in info["tasks"]])
+    spots = [s for name, lines in ours.items() for s in plant.bends(name, plant.text_of(cwd / name), lines)]
+    new = {"files": sorted(ours), "places": len(spots), "flaws": [], "note": ""}
+    if not spots:
+        return "", {**new, "note": "the code its tasks wrote has no place for a simple flaw" if ours else "none of the code its tasks wrote is still there"}
+    chosen = plant.pick(spots, [r for r in every_ if r["kind"] == "plant" and r["state"] == "done"], info["at"] + info["plans"][0]["key"])
+
+    def passes(limit: float) -> bool:
+        return all(not verify(d, {**info, "check": c}, env, limit)[0] for c in info["checks"])
+
+    def tick():
+        """Python, make và nhiều công cụ so giờ sửa tệp theo giây; hai bản trong cùng một giây thì chúng dùng lại bản dịch cũ."""
+        nonlocal last
+        time.sleep(max(0.0, last + 1.01 - time.time()))
+        last = time.time()
+    fine, once = passes(SLOW), time.time() - start_
+    if not fine and once < SLOW:
+        return "", {**new, "note": "the check did not pass a second time on the same code, so it cannot be tested this way"}
+    for s in chosen:
+        if new["flaws"] and time.time() - start_ + once > SLOW or once * 3 > SLOW:
+            new["note"] = f"stopped after {SLOW // 60} minutes" if new["flaws"] else "the check takes too long to run it again and again"
+            break
+        f = cwd / s[0]
+        tick()
+        plant.bend(f, s[1], s[4])
+        caught = not passes(5 * once + 10)
+        tick()
+        f.touch()  # verify đã trả lại bản gốc; giờ sửa phải khác giờ của bản có lỗi
+        new["flaws"].append({"n": len(new["flaws"]) + 1, **plant.flaw(s), "caught": caught})
+    if any(f["caught"] for f in new["flaws"]) and not passes(5 * once + 10):
+        return "", {**new, "flaws": [], "note": "the check also failed on code without a flaw, so it cannot be tested this way"}
+    return "", new
+
+
+def try_flaws(project: Path, ref: str, cmds: list[str]) -> str:
+    """Lệnh kiểm vừa đạt: nó có thấy khi mã sai không? Chỉ là một nhận xét, không đổi trạng thái của mục."""
+    o = overview(project)
+    items = {i["ref"]: i for b in o["books"] for i in b["items"]}
+    tasks = [t["id"] for t in records(project) if t["kind"] == "task" and t.get("merged") and t.get("plan") and of_item(o["books"], t["plan"]) == ref]
+    if not tasks:
+        return "no flaw planted: no task was merged for this item, so iDev does not know which code makes it hold"
+    d = BASE / "proofs" / project.name / f"plant-{time.strftime('%m%d-%H%M%S')}"
+    d.mkdir(parents=True, mode=0o700)
+    save(d, id=d.name, project=project.name, root=str(project), kind="plant", agent="", plans=[link_of(items, ref)], checks=cmds, tasks=tasks, at=o["head"], state="running", error="",
+         started=time.time(), updated=time.time(), files=[], flaws=[], places=0, note="")
+    launch(d, "_plant")
+    print(f"now trying up to {plant.MOST} small flaws in a scratch copy, {SLOW // 60} minutes at most. The result above already counts", file=sys.stderr, flush=True)
+    info = settle(d)
+    return plant.say(plant.left({"check": "", "own": {}}, info, lambda *_: [])) if info["state"] == "done" else f"planting flaws did not finish: {info['error']}"
 
 
 def unprobed(i: dict) -> bool:
@@ -1545,6 +1650,50 @@ def decide(project: Path, d: Path, info: dict, which: str, keep: bool) -> str:
     h["took"] = "yes" if keep else "no"
     save(d, holes=info["holes"], seen=info["seen"])
     return said
+
+
+def weigh(project: Path, agent: str = "", scope: str = "") -> Path:
+    """Nhờ một AI không viết phần đó đọc các test sau lệnh kiểm đang đạt, xem chúng thử tới đâu. Không chỉ mục nào thì lấy những mục chưa ai xếp."""
+    if agent and agent not in AGENTS:
+        agent, scope = "", agent
+    o, all_ = overview(project), records(project)
+    pick, n = [], 0
+    for i in (i for b in o["books"] for i in b["items"] if (i["ref"] == scope if "#" in scope else weights.unweighed(i) and (not scope or b["file"] == scope)) and weights.asks(i)):
+        if pick and n + len(weights.asks(i)) > weights.MOST:
+            break
+        pick, n = [*pick, i], n + len(weights.asks(i))
+    if not pick:
+        raise plans.Wrong(f"{scope} has no check that passes on today's code, so there is nothing to weigh. Prove it first" if "#" in scope else
+                          "nothing to weigh: no finished item has a passing check that nobody has read yet. Name one to weigh it again")
+    wrote = [t["agent"] for i in pick for t in i["tasks"]]
+    agent = agent or min(AGENTS, key=lambda a: (wrote.count(a), a != "agy"))
+    refs = [i["ref"] for i in pick]
+    files = [merged_files([t for t in all_ if t["kind"] == "task" and t.get("plan") and of_item(o["books"], t["plan"]) == r]) for r in refs]
+    no = [f"{r['text']}: {r['test']}" for t in all_ if t["kind"] == "weigh" for r in t.get("rows", []) if r["took"] == "no" and of_item(o["books"], t["items"][r["item"]]) in refs]
+    text, asked = weights.ask(pick, files, no)
+    return start(project, agent, text, write=False, kind="weigh", more={"items": [link_of({i["ref"]: i}, i["ref"]) for i in pick], "asked": asked, "seen": o["head"]})
+
+
+def weighing(project: Path, agent: str, scope: str) -> int:
+    d = weigh(project, agent, scope)
+    info = settle(d)
+    if info["state"] != "done":
+        print(f"idev: {info['state']}: {info['error']}", file=sys.stderr)
+        return 1
+    o = overview(project)
+    refs = [of_item(o["books"], x) for x in info["items"]]
+    print(weights.say([i for b in o["books"] for i in b["items"] if i["ref"] in refs]))
+    return 0
+
+
+def unwanted(d: Path, info: dict, which: str, keep: bool) -> str:
+    """Chủ thấy một bài test AI đề xuất là không đáng viết: không giao cho agent, không đề xuất lại."""
+    if keep:
+        die("there is nothing to take: give the item to an agent, and it is asked to write the test")
+    r = next((r for r in info["rows"] if str(r["n"]) == which and r["test"]), None) or die(f"no test is proposed for {which}, take them one by one")
+    r["took"] = "no"
+    save(d, rows=info["rows"])
+    return "left out, it will not be proposed again"
 
 
 def challenge(project: Path, agent: str = "", scope: str = "") -> Path:
@@ -1633,10 +1782,14 @@ def draft(project: Path, name: str, agent: str = "") -> Path:
 
 def take(project: Path, task: str, which: str, keep: bool) -> str:
     """Nhận hay bỏ các mục AI đề xuất, theo số thứ tự: `2`, `1,3` hoặc `all`."""
+    if task.startswith("plant-"):
+        return harmless(project, task, which, keep)
     d = find(project, task)
     info = load(d)
     if info["kind"] == "loophole" and info["state"] == "done":
         return decide(project, d, info, which, keep)
+    if info["kind"] == "weigh" and info["state"] == "done":
+        return unwanted(d, info, which, keep)
     if info["kind"] != "draft" or info["state"] != "done":
         die("that is not a finished proposal")
     rows, said = info["rows"], []
@@ -1656,6 +1809,20 @@ def take(project: Path, task: str, which: str, keep: bool) -> str:
             r["took"] = "no"
         save(d, rows=rows)  # ghi từng cái: hỏng giữa chừng thì không nhận hai lần
     return "\n".join(said) or ("nothing added" if keep else "dismissed")
+
+
+def harmless(project: Path, ident: str, which: str, keep: bool) -> str:
+    """Chủ bảo một lỗi đã cài thật ra vô hại: không tính nữa, và không thử lại."""
+    d = BASE / "proofs" / project.name / ident
+    if not re.fullmatch(r"[\w-]+", ident) or not (d / "task.json").exists():
+        die(f"no planted flaws {ident} in {project.name}")
+    if keep:
+        die("there is nothing to take: add a test that fails for the flaw, then prove the item again")
+    info = load(d)
+    f = next((f for f in info["flaws"] if str(f["n"]) == which and not f["caught"]), None) or die(f"no flaw {which} got past the check, take them one by one")
+    f["harmless"] = True
+    save(d, flaws=info["flaws"])
+    return "no longer counts, and will not be planted again"
 
 
 def leave(project: Path, ref: str) -> str:
@@ -2129,10 +2296,12 @@ def plan(project: Path, rest: list[str], as_json: bool):
         raise SystemExit(prove(project, ref, text))
     elif do == "loopholes":
         raise SystemExit(probe(project, ref, text))
+    elif do == "weigh":
+        raise SystemExit(weighing(project, ref, text))
     elif do == "challenge":
         raise SystemExit(wait(challenge(project, ref, text)))
     else:
-        die("usage: idev plan PROJECT [show|done|undo|prove REF] [note|must|check|needs|trust|answer REF TEXT] [add FILE[#KEY] TEXT] [prove] [loopholes [AGENT] [FILE|REF]] [challenge [AGENT] [FILE]] "
+        die("usage: idev plan PROJECT [show|done|undo|prove REF] [note|must|check|needs|trust|answer REF TEXT] [add FILE[#KEY] TEXT] [prove] [loopholes [AGENT] [FILE|REF]] [weigh [AGENT] [FILE|REF]] [challenge [AGENT] [FILE]] "
             "[sweep [start|ok|done|drop|keep|answer|goal …]] [built [map|read|fine|wrong|auto …]] [specs] [draft SPEC [AGENT]] [take|skip ID N,N|all] [leave SPEC#PART] [delivery] [report today|week|client [AGENT]] [report handover [FILE]]")
     print("saved in the plan file, not committed")
 
@@ -2480,7 +2649,9 @@ def main():
     if len(sys.argv) == 3 and sys.argv[1] == "_drill":
         return run_drill(Path(sys.argv[2]))
     if len(sys.argv) == 3 and sys.argv[1] == "_prove":
-        return run_proof(Path(sys.argv[2]))
+        return aside(Path(sys.argv[2]), run_proof)
+    if len(sys.argv) == 3 and sys.argv[1] == "_plant":
+        return aside(Path(sys.argv[2]), run_plant)
     if len(sys.argv) >= 4 and sys.argv[1] in ("_book", "_book-take"):
         if sys.argv[1] == "_book" and "group" in sys.argv[3]:
             return book_group(Path(sys.argv[2]), *sys.argv[3:])

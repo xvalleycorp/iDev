@@ -7,7 +7,7 @@ Thanks for helping. Issues and pull requests in English or Vietnamese are fine.
 | Path | What |
 |---|---|
 | `bin/idev` | The command, in Bash. Has to run on the Bash 3.2 of macOS |
-| `bin/idev-*`, `bin/idev_*.py` | What runs on hosts. Python standard library only, has to parse on Python 3.9 |
+| `bin/idev-*`, `bin/idev_*.py` | What runs on hosts. Python standard library only, has to run on Python 3.9, so start each file with `from __future__ import annotations` |
 | `acp/` | The pinned Claude adapter, installed on hosts by `idev deploy` |
 | `vscode/` | The extension: plain JavaScript, no build step |
 | `vscode/test/` | Tests |

@@ -6,7 +6,7 @@ const button = (text, cls, f) => { const b = el('button', cls, text); b.type = '
 const post = (what, more) => api.postMessage({ do: what, ...more })
 const md = window.markdownit ? window.markdownit({ html: false, linkify: false, breaks: false }).disable('image') : null
 const AGENTS = { claude: 'Claude Code', agy: 'Antigravity', codex: 'Codex' }
-const KIND = { task: tr('Task'), review: tr('Review'), challenge: tr('Challenge'), doubt: tr('Second Opinion'), sweep: tr('Plan Sweep'), loophole: tr('Loopholes'), ask: tr('Ask') }
+const KIND = { task: tr('Task'), review: tr('Review'), challenge: tr('Challenge'), doubt: tr('Second Opinion'), sweep: tr('Plan Sweep'), loophole: tr('Loopholes'), weigh: tr('Evidence'), ask: tr('Ask') }
 const RUN = { running: tr('running'), done: tr('done'), failed: tr('failed'), stopped: tr('stopped'), lost: tr('lost'), merged: tr('merged') }
 const ago = t => { if (!t) return ''; const m = Math.max(0, Date.now() / 1000 - t) / 60; return m < 1 ? tr('just now') : m < 60 ? tr('{0}m ago', m | 0) : m < 1440 ? tr('{0}h ago', m / 60 | 0) : tr('{0}d ago', m / 1440 | 0) }
 

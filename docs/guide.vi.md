@@ -244,7 +244,7 @@ iDev tự chọn model và mức effort khi giao việc cho Claude Code:
 | Task có lệnh kiểm | Sonnet, medium |
 | Task không có lệnh kiểm | Opus, medium |
 | Soát chéo và phản biện | Opus, high |
-| Xét lại kết quả rà plan hay spec, tìm kẽ hở trong điều kiện | Opus, medium |
+| Xét lại kết quả rà plan hay spec, tìm kẽ hở trong điều kiện, xem test thử tới đâu | Opus, medium |
 
 Kiểm hỏng thì task làm tiếp với effort cao hơn trong cùng phiên. Vẫn hỏng thì Opus nhận việc ở một phiên mới, kèm lời giao, phần đã sửa và lỗi. Lệnh kiểm có ý nghĩa là thứ giúp bắt đầu bằng model rẻ mà vẫn yên tâm.
 
@@ -344,6 +344,34 @@ Agent chỉ được chấm theo các điều kiện của mục, không theo g�
 
 Mỗi lần dùng tốn một lượt trong gói AI của bạn, không chặn việc gì và không bao giờ tự sửa plan. Không tìm thấy kẽ hở không có nghĩa là không có.
 
+### Kiểm chính lệnh kiểm
+
+Lệnh kiểm đạt vẫn có thể bỏ lọt lỗi. Khi bạn bấm **Check Again** ở một mục và nó đạt, iDev cài thử tối đa 10 lỗi nhỏ vào bản nháp của mã, từng lỗi một, rồi chạy lệnh kiểm với mỗi lỗi: lệch giới hạn đi một, đổi `and` thành `or`, bỏ sót một bước. Phần **Planted flaws** trong mục cho biết lệnh kiểm phát hiện bao nhiêu, và lỗi nào bị lọt ở tệp nào, dòng nào.
+
+- **Have an Agent Add Tests** giao các lỗi bị lọt cho một agent viết test.
+- **It Does No Harm** bỏ một lỗi khỏi số đếm, và iDev không cài lại nó nữa. Có những lỗi không làm thay đổi điều gì người dùng thấy được.
+
+Việc này không dùng AI và dừng sau khoảng 5 phút. Trạng thái của mục giữ nguyên: đây là nhận xét, không phải cửa chặn. Lỗi chỉ được cài vào những dòng do các task đã gộp của mục đó viết, nên mục không có task như vậy thì không cài. **Check Again** cho mọi mục cùng lúc không cài lỗi. Đây là những lỗi đơn giản: lệnh kiểm phát hiện hết vẫn có thể bỏ lọt một ý tưởng sai.
+
+### Xem bằng chứng mạnh tới đâu
+
+Hai lệnh kiểm cùng đạt, nhưng một lệnh chỉ thử ba ví dụ, lệnh kia đã thử hết mọi trường hợp. **Weigh the Evidence** nhờ một AI không viết phần đó đọc các test sau mỗi lệnh kiểm đang đạt, rồi nói chúng thử tới đâu:
+
+| Mức | Nghĩa là |
+|---|---|
+| Mã không chừa chỗ cho kết quả sai | Sai thì không build được, hoặc dữ liệu không có chỗ chứa |
+| Đã thử hết mọi trường hợp, trong giới hạn ghi rõ | Ví dụ mọi giỏ hàng từ 0 tới 3 món. Ngoài giới hạn thì không hứa gì |
+| Đã thử nhiều trường hợp, chưa hết | Sinh ngẫu nhiên hoặc lấy từ một bảng lớn |
+| Đã thử vài ví dụ | Người viết tự chọn. Phần lớn test là loại này |
+| Lệnh kiểm đạt mà không hề thử điều này | Chỉ build, hoặc nhìn vào thứ khác |
+
+AI phải chỉ ra tệp và dòng có thật thì mức mới được tính. Nó có thể nêu thêm một trường hợp chưa có gì thử, và đề xuất một bài test đi qua mọi trường hợp trong một giới hạn nhỏ, bằng công cụ test dự án đã có.
+
+- **Have an Agent Add Tests** giao đề xuất đó cho một agent. **Not Worth It** bỏ nó đi, và nó không được đề xuất lại.
+- **How strong is the evidence** ở tab Plan đếm mọi điều kiện của việc đã xong, kể cả những điều không có lệnh kiểm. Bấm một dòng để xem các mục.
+
+Mỗi lần dùng tốn một lượt trong gói AI của bạn cho khoảng 20 điều kiện, và chỉ chạy khi bạn bấm. Không trạng thái nào đổi. Câu chữ, lệnh kiểm hay mã liên quan đổi thì mức đó hết hiệu lực. Đây là nhận định của một AI, không phải chứng minh: nếu lệnh kiểm được cho là đã thử hết mà vẫn bỏ lọt lỗi cài thử, mục **Worth a look** sẽ nêu ra.
+
 ### Bác thử việc đã xong
 
 **Challenge Now** nhờ một AI không viết đoạn mã đó tìm cách bác bỏ những gì đã tích. Mục bị bác nằm trên cùng, kèm tệp và dòng, có sẵn nút **Untick in Plan** hoặc **Add to Plan**.
@@ -417,7 +445,7 @@ Máy Mac dùng làm host phải có người đăng nhập sẵn, khoá màn hì
 | `idev ask my-app agy "…"` | Hỏi một agent. Nó chỉ được đọc |
 | `idev task`, `show`, `diff`, `review`, `reply`, `check`, `merge`, `drop` | Task chạy ngầm |
 | `idev models my-app` | Model bắt đầu mỗi loại việc, và chi phí các việc |
-| `idev plan my-app` | Trạng thái từng mục plan. `prove` chạy lệnh kiểm, `challenge` nhờ AI bác thử |
+| `idev plan my-app` | Trạng thái từng mục plan. `prove` chạy lệnh kiểm, kèm tên mục thì còn thử nó trên mã có lỗi, `weigh` nhờ AI xem nó thử tới đâu, `challenge` nhờ AI bác thử |
 | `idev extras my-app` | Skill, plugin và MCP server mà phiên Claude Code ở đó nạp sẵn, món nào không dùng. `off unused`, `off TÊN`, `on TÊN` để đổi cho riêng dự án này |
 | `idev usage`, `cost`, `audit` | Tài nguyên, chi phí, bảo mật |
 | `idev setup`, `deploy`, `doctor` | Cài, cập nhật, tìm chỗ hỏng |

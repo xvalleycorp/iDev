@@ -129,6 +129,6 @@ check("the table compares by where a job started", "task+check with claude, sonn
 check("failed jobs are in the price of finished ones", "$2.00 per finished job" in shown, shown)  # 4 lượt + 4 lượt, mỗi lượt $0.25, một việc xong
 shutil.rmtree(home / ".idev/tasks"); check("it survives the tasks being cleaned up", idev("models")[1] == shown)
 
-check("every kind iDev starts has a choice", set(__import__("re").findall(r'kind="(\w+)"', Path(at).read_text())) - {"drill", "proof"} == set(a.route.RULES) - {"task+check"})  # drill gọi agent qua review, proof chỉ chạy lệnh
+check("every kind iDev starts has a choice", set(__import__("re").findall(r'kind="(\w+)"', Path(at).read_text())) - {"drill", "proof", "plant"} == set(a.route.RULES) - {"task+check"})  # drill gọi agent qua review, proof và plant chỉ chạy lệnh
 shutil.rmtree(home)
 print("FAILED" if bad else "all good"); sys.exit(bool(bad))

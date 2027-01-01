@@ -54,9 +54,12 @@ idev plan   PROJECT note|must|check|answer REF TEXT             write a decision
                                       check REF@2 is the check of its 2nd condition only
 idev plan   PROJECT needs|trust REF TEXT                       what the item rests on (G2, docs/ROADMAP.md#G3), what it takes on trust
 idev plan   PROJECT done|undo REF, add FILE[#KEY] TEXT          tick or add an item; the file is edited, not committed
-idev plan   PROJECT prove [REF [COMMAND]]                       run the check again on today's code; no REF: every finished item with old evidence
+idev plan   PROJECT prove [REF [COMMAND]]                       run the check again on today's code; no REF: every finished item with old evidence.
+                                      With REF, small flaws then go into a scratch copy to see if the check notices; skip ID N: that flaw does no harm
 idev plan   PROJECT loopholes [AGENT] [FILE|REF]                before work starts: have an AI find wrong results that the conditions or checks would pass;
                                       take ID N [YOUR WORDS] rewords the condition, skip ID N leaves it
+idev plan   PROJECT weigh [AGENT] [FILE|REF]                    have an AI read the tests behind passing checks: every case tried, many, or a few examples?
+                                      It may propose a test that tries every case; skip ID N: not worth writing
 idev plan   PROJECT challenge [AGENT] [FILE|REF]                have an AI that did not write it try to refute what is claimed as done
 idev plan   PROJECT sweep [start [N|FILE] [AGENT]]             have one AI sort the open items against today's code and the other refute it; no word: results
 idev plan   PROJECT sweep ok|done|drop|keep ID N,N|all         close or keep what they found; answer ID N TEXT; goal ID N puts a goal into the plan
@@ -285,7 +288,7 @@ deploy() {
     list=projects.conf; [ ! -f "$HERE/checks.conf" ] || list="$list checks.conf"
     # Máy đang ngồi: danh bạ là một tệp duy nhất ở đây, nên nối tới chứ không chép (chép qua symlink sẽ đè chính bản gốc).
     if [ "$(here)" = "$h" ]; then list=${list#projects.conf}; touch "$HOME/.idev/here"; ln -sfn "$BOOK" "$HOME/.idev/projects.conf"; fi
-    if tar -C "$HERE" -cf - bin/idev bin/idev-agent bin/idev_plan.py bin/idev_files.py bin/idev_deliver.py bin/idev_sweep.py bin/idev_built.py bin/idev_loophole.py bin/idev_route.py bin/idev_extras.py bin/idev-hub bin/idev-usage bin/idev-cost bin/idev-audit acp/package.json acp/package-lock.json hosts.conf $list -C "$guide" AGENTS.md ${own[@]+"${own[@]}"} | on "$h" 'mkdir -p ~/.idev && chmod 700 ~/.idev && tar -C ~/.idev -xf - && python3 ~/.idev/bin/idev-agent _install all '"$h" -o BatchMode=yes -o ConnectTimeout=6
+    if tar -C "$HERE" -cf - bin/idev bin/idev-agent bin/idev_plan.py bin/idev_files.py bin/idev_deliver.py bin/idev_sweep.py bin/idev_built.py bin/idev_loophole.py bin/idev_weigh.py bin/idev_plant.py bin/idev_route.py bin/idev_extras.py bin/idev-hub bin/idev-usage bin/idev-cost bin/idev-audit acp/package.json acp/package-lock.json hosts.conf $list -C "$guide" AGENTS.md ${own[@]+"${own[@]}"} | on "$h" 'mkdir -p ~/.idev && chmod 700 ~/.idev && tar -C ~/.idev -xf - && python3 ~/.idev/bin/idev-agent _install all '"$h" -o BatchMode=yes -o ConnectTimeout=6
     then echo "✓ $h"
     else echo "✗ $h: install failed"; fi
   done

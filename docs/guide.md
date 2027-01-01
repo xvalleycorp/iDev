@@ -244,7 +244,7 @@ iDev picks the model and effort when it hands work to Claude Code:
 | A task with a check | Sonnet, medium |
 | A task without a check | Opus, medium |
 | Reviews and challenges | Opus, high |
-| Second opinions on a sweep or a spec, loopholes in conditions | Opus, medium |
+| Second opinions on a sweep or a spec, loopholes in conditions, how much the tests try | Opus, medium |
 
 When a check fails, the task goes on with more effort in the same session. If it fails again, Opus takes over in a new session and gets the job, the change so far and the error. A check that means something is what makes the cheaper start safe.
 
@@ -344,6 +344,34 @@ An agent is judged by the conditions of its item and nothing else, and an empty 
 
 It uses one turn of your AI plan, blocks nothing, and never changes the plan by itself. Finding none does not mean there is none.
 
+### Check the check
+
+A check that passes may still miss a mistake. When you press **Check Again** on one item and it passes, iDev plants up to 10 small flaws in a scratch copy of the code, one at a time, and runs the check on each: a limit moved by one, `and` turned into `or`, a step left out. **Planted flaws** in the item shows how many the check noticed, and each one it missed with file and line.
+
+- **Have an Agent Add Tests** hands the missed ones to an agent.
+- **It Does No Harm** takes one out of the count, and iDev does not plant it again. Some flaws change nothing anyone would see.
+
+It uses no AI and stops after about 5 minutes. The item keeps its state: this is a finding, not a gate. Flaws only go into lines that the item's merged tasks wrote, so an item without such a task gets none. **Check Again** for all items at once does not plant flaws. The flaws are simple ones: a check that notices them all can still miss a wrong idea.
+
+### See how strong the evidence is
+
+Two checks can both pass while one tried three examples and the other tried every case. **Weigh the Evidence** has an AI that did not write the work read the tests behind each passing check, and say how far they reach:
+
+| Level | What it means |
+|---|---|
+| The code leaves no room for a wrong result | It would not build, or the data has no way to hold it |
+| Every case tried, inside a stated limit | For example every cart of 0 to 3 items. Beyond the limit nothing is promised |
+| Many cases tried, not all | Generated at random or from a large table |
+| A few examples tried | Picked by hand. This is what most tests are |
+| The check passes without trying this | It only builds, or looks at something else |
+
+A level counts only when the AI names a file and line that exist. It may also name a case that nothing tries, and propose a test that goes through every case inside a small limit, with the test tools your project already has.
+
+- **Have an Agent Add Tests** hands the proposal to an agent. **Not Worth It** drops it, and it is not proposed again.
+- **How strong is the evidence** on the Plan tab counts all conditions of finished work, including those with no check. Click a line to see the items.
+
+It uses one turn of your AI plan for up to about 20 conditions, and only when you ask. No state changes. A level ends when the words, the check or the code behind it change. It is one AI's reading, not a proof: where planted flaws got past a check that is said to try every case, **Worth a look** says so.
+
 ### Challenge finished work
 
 **Challenge Now** asks an AI that did not write the code to refute what is ticked. Refuted items come first, each with file and line, and with **Untick in Plan** or **Add to Plan**.
@@ -417,7 +445,7 @@ A Mac used as a host must have someone signed in; a locked screen is fine. It sh
 | `idev ask my-app agy "…"` | Ask an agent. It can only read |
 | `idev task`, `show`, `diff`, `review`, `reply`, `check`, `merge`, `drop` | Background tasks |
 | `idev models my-app` | Which model starts each kind of work, and what jobs have cost |
-| `idev plan my-app` | State of every plan item. `prove` runs the checks, `challenge` has an AI refute them |
+| `idev plan my-app` | State of every plan item. `prove` runs the checks, and with an item also tries them on broken code, `weigh` has an AI say how much they try, `challenge` has an AI refute them |
 | `idev extras my-app` | Skills, plugins and MCP servers its Claude Code sessions load, and which are not used. `off unused`, `off NAME`, `on NAME` change it for this project |
 | `idev usage`, `cost`, `audit` | Resources, costs, security |
 | `idev setup`, `deploy`, `doctor` | Install, update, find problems |

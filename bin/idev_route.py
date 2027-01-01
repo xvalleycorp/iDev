@@ -19,7 +19,7 @@ RULES = {
     "ask": ("sonnet", "medium", READS), "map": ("sonnet", "medium", READS), "built": ("sonnet", "medium", READS), "draft": ("sonnet", "medium", READS),
     "sweep": ("sonnet", "medium", READS), "report": ("sonnet", "medium", READS),
     "task+check": ("sonnet", "medium", "a check decides, and a failure moves it up"), "task": ("opus", "medium", "no check would catch a mistake"),
-    "review": ("opus", "high", DOUBTS), "challenge": ("opus", "high", DOUBTS), "doubt": ("opus", "medium", DOUBTS), "refute": ("opus", "medium", DOUBTS), "loophole": ("opus", "medium", DOUBTS),
+    "review": ("opus", "high", DOUBTS), "challenge": ("opus", "high", DOUBTS), "doubt": ("opus", "medium", DOUBTS), "refute": ("opus", "medium", DOUBTS), "loophole": ("opus", "medium", DOUBTS), "weigh": ("opus", "medium", DOUBTS),
 }
 
 

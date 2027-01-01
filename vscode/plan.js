@@ -8,6 +8,7 @@ let ctx, o
 const tabs = new Map()
 const text = s => s.trim().replace(/^-+/, '') // idev hiểu dấu gạch đầu là tuỳ chọn
 
+const READERS = Object.entries(chat.AGENTS).filter(([k]) => k !== 'codex') // Codex chỉ có trong khung chat, idev-agent không giao việc cho nó
 class Plan {
   constructor(p, panel) {
     Object.assign(this, { p, panel, sig: '', at: 0, turn: 0, tries: 0 })
@@ -57,7 +58,7 @@ class Plan {
     if (!kind) return
     let more = ''
     if (kind === 'handover' && files.length > 1) more = (await vscode.window.showQuickPick([{ label: tr('All Plans'), k: '-' }, ...files.map(f => ({ label: f, k: f }))], { title: tr('Hand Over Which Plan?') }))?.k
-    else if (kind !== 'handover') more = (await vscode.window.showQuickPick([{ label: tr('Facts Only'), k: '-', description: tr('computed by iDev, no AI') }, ...Object.entries(chat.AGENTS).map(([k, label]) => ({ label: tr('Facts and a Summary by {0}', label), k, description: tr('uses one turn; sentences that do not match the facts are held back') }))], { title: tr('Who Writes It?') }))?.k
+    else if (kind !== 'handover') more = (await vscode.window.showQuickPick([{ label: tr('Facts Only'), k: '-', description: tr('computed by iDev, no AI') }, ...READERS.map(([k, label]) => ({ label: tr('Facts and a Summary by {0}', label), k, description: tr('uses one turn; sentences that do not match the facts are held back') }))], { title: tr('Who Writes It?') }))?.k
     if (more === undefined) return
     const got = await this.work(tr('Writing the report…'), () => this.idev('report', kind, ...(more && more !== '-' ? [more] : [])))
     await vscode.window.showTextDocument(await vscode.workspace.openTextDocument({ language: 'markdown', content: got }), { preview: false })
@@ -128,15 +129,20 @@ class Plan {
       const note = await vscode.window.showInputBox({ title: tr('Give to {0}: {1}', chat.AGENTS[a], m.title), prompt: tr('Anything to add? It already gets the item, its conditions and its decisions. Leave empty to start.'), ignoreFocusOut: true }); if (note === undefined) return
       return this.work(tr('Starting…'), async () => { await o.idev(o.at('task', p, a, '--plan', m.ref, '-'), note); await o.refresh() })
     }
-    if (m.do === 'prove') return this.work(tr("Running checks on today's code…"), () => this.idev('prove', ...(m.ref ? [m.ref] : [])).catch(e => { if (!e.text?.trim()) throw e }))
+    if (m.do === 'prove') return this.work(m.ref ? tr("Running the check on today's code. If it passes, iDev plants small flaws in a scratch copy to see whether the check notices. That takes up to 5 more minutes…") : tr("Running checks on today's code…"), () => this.idev('prove', ...(m.ref ? [m.ref] : [])).catch(e => { if (!e.text?.trim()) throw e }))
     if (m.do === 'challenge') {
-      const a = await vscode.window.showQuickPick([{ label: tr('Whoever Did Not Write It'), k: '' }, ...Object.entries(chat.AGENTS).map(([k, label]) => ({ label, k }))], { title: tr('Challenge: Which AI?'), placeHolder: tr("It only reads. Uses one turn of that plan's quota.") }); if (!a) return
+      const a = await vscode.window.showQuickPick([{ label: tr('Whoever Did Not Write It'), k: '' }, ...READERS.map(([k, label]) => ({ label, k }))], { title: tr('Challenge: Which AI?'), placeHolder: tr("It only reads. Uses one turn of that plan's quota.") }); if (!a) return
       return this.work(tr('An independent AI is trying to refute what is claimed as done. This can take several minutes…'), () => this.idev('challenge', ...(a.k ? [a.k] : []), ...(m.ref ? [m.ref] : [])))
     }
     if (m.do === 'loopholes') {
-      const a = await vscode.window.showQuickPick([{ label: tr('Let iDev Choose'), k: '' }, ...Object.entries(chat.AGENTS).map(([k, label]) => ({ label, k }))], { title: tr('Find Loopholes: Which AI?'), placeHolder: tr("It only reads. Uses one turn of that plan's quota.") }); if (!a) return
+      const a = await vscode.window.showQuickPick([{ label: tr('Let iDev Choose'), k: '' }, ...READERS.map(([k, label]) => ({ label, k }))], { title: tr('Find Loopholes: Which AI?'), placeHolder: tr("It only reads. Uses one turn of that plan's quota.") }); if (!a) return
       return this.work(tr('An AI is looking for wrong results that the conditions would pass. This can take several minutes…'), () => this.idev('loopholes', ...(a.k ? [a.k] : []), ...(m.ref ? [m.ref] : [])))
     }
+    if (m.do === 'weigh') {
+      const a = await vscode.window.showQuickPick([{ label: tr('Let iDev Choose'), k: '' }, ...READERS.map(([k, label]) => ({ label, k }))], { title: tr('Weigh the Evidence: Which AI?'), placeHolder: tr("It only reads. Uses one turn of that plan's quota.") }); if (!a) return
+      return this.work(tr('An AI is reading the tests to see how much they really try. This can take several minutes…'), () => this.idev('weigh', ...(a.k ? [a.k] : []), ...(m.ref ? [m.ref] : [])))
+    }
+    if (m.do === 'harmless') return call('skip', m.id, String(m.n))
     if (m.do === 'hole') return ['take', 'skip'].includes(m.op) && call(m.op, m.id, String(m.n), ...(m.op === 'take' && m.text && text(m.text) ? [text(m.text)] : []))
     if (m.do === 'task') { // View Changes, Review, Merge…: đúng các lệnh của cây bên trái
       if (!['show', 'diff', 'check', 'review', 'merge', 'reply', 'stop', 'drop'].includes(m.op)) return
