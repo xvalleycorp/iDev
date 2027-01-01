@@ -140,7 +140,7 @@ const shares = rows => Object.keys(C.plans).filter(rated).map(how => { const p =
 
 function head(rows) {
   const k = keyed(rows), on = live(rows), whole = !scope && C.weeks <= 1
-  const each = (whole ? Object.keys(C.plans).filter(how => main1(how) && (main1(how).pct > 0 || on.includes(how))) : on).map(how => `${brand(how)} ${pct(whole ? main1(how)?.pct ?? plan(rows, how) : plan(rows, how))}`).join(', ')
+  const each = (whole ? Object.keys(C.plans).filter(how => main1(how) && (main1(how).pct > 0 || on.includes(how))) : on).map(how => `${brand(how)}\u00a0${pct(whole ? main1(how)?.pct ?? plan(rows, how) : plan(rows, how))}`).join(', ')
   if (each) return whole ? tr("This week's limits used: {0}", each) : C.weeks > 1 ? tr("Share of each week's limits, about: {0}", each) : tr("Share of this week's limits, about: {0}", each)
   return k ? L10N.first(tr('{0} by API key', k)) : tr('{0} tokens', many(tokens(rows)))
 }

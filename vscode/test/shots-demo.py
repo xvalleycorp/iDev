@@ -51,12 +51,12 @@ STATUS = [{"name": n, "ip": "local" if me else "", "self": me, "root": "/work", 
 day = lambda n: time.strftime("%Y-%m-%d", time.localtime(NOW - n * D))
 USE = {"payments-api": ("build-server", 1.0), "storefront-web": ("build-server", .8), "mobile-app": ("mac-mini", .55), "data-pipeline": ("build-server", .3), "docs-site": ("laptop", .14)}
 SHAPE = [7, 11, 9, 15, 12, 6, 14]  # triệu token mỗi ngày, cũ trước
-MODELS = [("Opus", .5, "plan"), ("Sonnet", .2, "plan"), ("gemini-4-helium", .3, "google")]
-WEEK = {"plan": 46, "google": 31}  # mỗi gói một giới hạn tuần riêng
+MODELS = [("Opus", .5, "plan"), ("Sonnet", .2, "plan"), ("gemini-4-helium", .3, "google"), ("gpt-6.2-sol", .12, "codex")]
+WEEK = {"plan": 46, "google": 31, "codex": 27}  # mỗi gói một giới hạn tuần riêng
 def cell(h, p, n, m, k, model, part, pay):  # đúng thứ tự cột trong media/cost.js
     load, read, out = int(m * k * part * 3e5), int(m * k * part * 6.4e6), int(m * k * part * 6e4)
     a, b, c = load * 6e-6, read * .5e-6, out * 25e-6
-    return [h, p, day(6 - n), int(pay == "google"), model, 0, int(m * k * part * 60), load, read, out, 0, a + b + c, a, b, pay, 0]
+    return [h, p, day(6 - n), {"plan": 0, "google": 1, "codex": 2}[pay], model, 0, int(m * k * part * 60), load, read, out, 0, a + b + c, a, b, pay, 0]
 CELLS = [cell(h, p, n, m, k, *x) for n, m in enumerate(SHAPE) for p, (h, k) in USE.items() for x in MODELS]
 money = {w: sum(c[11] for c in CELLS if c[14] == w) for w in WEEK}
 for c in CELLS: c[15] = round(WEEK[c[14]] * c[11] / money[c[14]], 5)
@@ -69,10 +69,11 @@ FINDINGS = [find("payments-api", "build-server", 4.1, "3 sessions ran past 150k 
 def limit(pay, agent, pool, tier, kind, pct, resets):
     span = 7 * D if kind == "weekly" else 5 * H
     return {"pay": pay, "agent": agent, "pool": pool, "tier": tier, "kind": kind, "scope": "", "pct": pct, "resets": NOW + resets, "from": NOW + resets - span, "to": NOW - 120, "idle": False, "pace": round(pct * span / (span - resets)) if kind == "weekly" else None}
-COST = {"at": NOW, "days": 7, "plans": {"plan": {"name": "Claude", "agent": "Claude Code", "pool": ""}, "google": {"name": "Gemini", "agent": "Antigravity", "pool": "Gemini"}, "google2": {"name": "Antigravity Claude/GPT", "agent": "Antigravity", "pool": "Claude and GPT"}}, "hosts": [{"name": n, "tier": "Max 5x"} for n, *_ in HOSTS], "cells": CELLS, "since": NOW - 6 * D, "weeks": 1, "past": 0, "full": False, "guess": False, "off": [], "priced": "December 2026", "sessions": SESSIONS, "findings": FINDINGS,
+COST = {"at": NOW, "days": 7, "plans": {"plan": {"name": "Claude", "agent": "Claude Code", "pool": ""}, "google": {"name": "Gemini", "agent": "Antigravity", "pool": "Gemini"}, "google2": {"name": "Antigravity Claude/GPT", "agent": "Antigravity", "pool": "Claude and GPT"}, "codex": {"name": "Codex", "agent": "Codex", "pool": ""}}, "hosts": [{"name": n, "tier": "Max 5x"} for n, *_ in HOSTS], "cells": CELLS, "since": NOW - 6 * D, "weeks": 1, "past": 0, "full": False, "guess": False, "off": [], "priced": "December 2026", "sessions": SESSIONS, "findings": FINDINGS,
         "projects": [{"host": h, "name": p, "tokens": sum(sum(c[7:10]) for c in CELLS if c[1] == p), **{w: round(sum(c[15] for c in CELLS if c[1] == p and c[14] == w), 1) for w in WEEK}, "past": 0, "cost": 1} for p, (h, _) in USE.items()],
         "limits": [limit("plan", "Claude Code", "", "Max 5x", "weekly", 46, 3 * D + 5 * H), limit("plan", "Claude Code", "", "Max 5x", "session", 71, 2 * H + 900), limit("google", "Antigravity", "Gemini", "Google AI Pro", "weekly", 31, 4 * D), limit("google", "Antigravity", "Gemini", "Google AI Pro", "session", 8, 3 * H),
-                   limit("google2", "Antigravity", "Claude and GPT", "Google AI Pro", "weekly", 41, 4 * D), limit("google2", "Antigravity", "Claude and GPT", "Google AI Pro", "session", 16, 3 * H)]}
+                   limit("google2", "Antigravity", "Claude and GPT", "Google AI Pro", "weekly", 41, 4 * D), limit("google2", "Antigravity", "Claude and GPT", "Google AI Pro", "session", 16, 3 * H),
+                   limit("codex", "Codex", "", "Plus", "weekly", 27, 4 * D + 9 * H), limit("codex", "Codex", "", "Plus", "session", 22, 1 * H + 1800)]}
 extra = lambda kind, name, source, tokens, last=None, parts=(), uses=0: {"id": f"{kind}/{name}", "kind": kind, "name": name, "source": source, "off": False, "here": False, "tokens": tokens, "sessions": 34, "share": 0, "parts": list(parts), "uses": uses, "last": NOW - last * D if last is not None else 0, "suggest": last is None}
 EXTRAS = {"days": 30, "sessions": 34, "enough": True, "opens": 31400, "items": [
     extra("plugin", "design-tools@design", "plugin", 2650, None, [f"s{n}" for n in range(9)]), extra("mcp", "claude.ai Calendar", "mcp", 1840), extra("plugin", "postgres@postgres", "plugin", 1120, 1, ["query", "schema"], 41),
@@ -202,7 +203,7 @@ a, data = sys.argv[1:], json.load(open({str(root / "data.json")!r}))
 put = lambda x: print(json.dumps(x, ensure_ascii=False), flush=True)
 if a[0] in ("status", "cost", "show", "extras"): put(data[a[0]])
 elif a[0] == "hub":
-    h = a[2]; put({{"ev": "hello"}}); put({{"ev": "accounts", "accounts": {{"claude": {{"in": True, "who": "team"}}, "agy": {{"in": True, "who": "team"}}}}}})
+    h = a[2]; put({{"ev": "hello"}}); put({{"ev": "accounts", "accounts": {{"claude": {{"in": True, "who": "team"}}, "agy": {{"in": True, "who": "team"}}, "codex": {{"in": True, "who": "team"}}}}}})
     put({{"ev": "load", **data["load"][h]}}); put({{"ev": "chats", "chats": data["chats"][h]}}); put({{"ev": "ports", "ports": [{{**p, "inner": False}} for p in data["ports"].get(h, [])]}})
     for l in sys.stdin:
         m = json.loads(l); op = m.get("op")

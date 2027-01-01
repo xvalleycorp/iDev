@@ -204,6 +204,8 @@ Trong bảng **Hosts** và khung chat (từ 0.10.0):
 
 Trang **Cost** và `idev cost [DỰ_ÁN] [week|SỐ_NGÀY]` tính bằng đúng thứ bạn trả, luôn kèm token:
 
+![Trang Cost trong iDev: hạn mức của từng gói AI và mỗi gói đã dùng bao nhiêu](docs/images/shot-cost.webp)
+
 | Trả bằng | Hiện |
 |---|---|
 | Gói Claude, Antigravity, Codex | % giới hạn tuần của từng gói, và khi nào làm mới. Con số chung là do hãng đo; phần của từng dự án là ước tính |

@@ -408,7 +408,7 @@ Mở **Cost** bằng biểu tượng đồ thị, hoặc chạy `idev cost`. iDe
 
 Mọi hãng hiện theo cùng một cách, cả ở **AI Quotas** trong Hosts và trong iDev Overview. Antigravity có một hạn mức cho Gemini và một cho Claude và GPT. Mỗi gói có tuần riêng nên iDev không bao giờ cộng phần trăm của chúng với nhau.
 
-![Trang Cost: giới hạn tuần, mức dùng từng ngày và chỗ giảm được](images/shot-cost.webp)
+![Trang Cost: hạn mức 5 giờ và hạn mức tuần của Claude Code, Antigravity và Codex, và mỗi gói đã dùng bao nhiêu](images/shot-cost.webp)
 
 **Where to use less** chỉ ra chỗ dùng mà không được thêm gì: phiên kéo quá dài, phiên mở lại sau khi cache hết hạn, tệp quy tắc quá nặng. Các con số là mức cao nhất có thể và chồng lên nhau, nên đừng cộng lại.
 
@@ -437,6 +437,21 @@ Không tìm thấy gì không có nghĩa là an toàn. Trang có ghi rõ những
 
 Máy Mac dùng làm host phải có người đăng nhập sẵn, khoá màn hình cũng được. Đừng để máy tự ngủ.
 
+### Làm tạm ở máy khác
+
+Máy giữ dự án đang quá tải, trong khi máy khác rảnh? Chuột phải vào dự án, chọn **Work on Another Host for a While…** rồi chọn máy. Dự án vẫn thuộc máy của nó và vẫn nằm ở đó trong danh sách, có ghi **on m5 for now**. Agent, terminal, lệnh và cổng chạy ở máy kia, các phiên đang mở cũng tiếp tục ở đó.
+
+**Bring Back** đưa tệp, lịch sử Git, phiên, task và bằng chứng về nhà, đối chiếu bằng checksum, xong mới xoá bản chép ở máy kia.
+
+- **Những gì đi theo**: mọi thứ trong thư mục, kể cả tệp ngoài Git như `.env`, trừ những thứ cài hoặc build lại được (`node_modules`, `.venv`, `.build` và tương tự). Sang đó bạn cài lại. Phiên Claude Code tiếp tục nguyên vẹn; các agent khác bắt đầu từ một bản tóm tắt.
+- **Trong lúc dự án đi vắng**, bản ở nhà bị khoá với agent, và phần việc mới chỉ có ở máy kia. **Only Save Files** đưa tệp và lịch sử Git về nhà giữa chừng.
+- **Đóng các cửa sổ editor đang mở dự án trước đã.** iDev không ngăn được editor lưu vào bản ở nhà.
+- **Cả hai nơi đều có thay đổi?** iDev nêu tên các tệp và không chuyển gì. Nếu bạn chọn bản của máy kia, bản ở nhà được cất vào `~/.idev/lent`.
+- **Máy kia không còn nữa?** Làm tiếp với bản ở nhà, từ lúc cho mượn hoặc lần lưu gần nhất. iDev không đụng tới những gì ở máy kia, và cho bạn biết chúng nằm ở đâu.
+- **Không được dọn ở máy kia**: bộ đệm của các trình quản lý gói, và phần mềm bạn hay agent đã cài ngoài thư mục dự án.
+
+Task hoặc phiên đang chạy phải xong hoặc được dừng trước. Dùng dòng lệnh: `idev lend my-app m5` và `idev back my-app`.
+
 ## Dòng lệnh
 
 `idev help` liệt kê đầy đủ. Đặt `-H TÊN_MÁY` ngay sau tên lệnh để chọn máy.
@@ -451,6 +466,8 @@ Máy Mac dùng làm host phải có người đăng nhập sẵn, khoá màn hì
 | `idev port my-app 3000` | Đưa cổng về `localhost` |
 | `idev app my-app build/App.app -- make app` | Build ở một máy Mac, chạy app tại đây (macOS) |
 | `idev push -H build-server ~/code/my-app` | Chép dự án lên máy khác, đối chiếu checksum, giữ bản gốc |
+| `idev lend my-app m5` | Cho dự án làm tạm ở máy khác. Dự án vẫn thuộc máy của nó |
+| `idev back my-app` | Đưa về nhà và xoá bản chép ở máy kia. `--keep` chỉ lưu tệp và lịch sử Git về nhà, `--force` lấy bản của máy kia ở chỗ cả hai cùng đổi, `--abandon` làm tiếp khi máy kia không còn |
 | `idev project new my-app` | Còn có `clone`, `attach`, `detach`, `rename`, `info`, `remove`, `group` |
 | `idev ask my-app agy "…"` | Hỏi một agent. Nó chỉ được đọc |
 | `idev task`, `show`, `diff`, `review`, `reply`, `check`, `merge`, `drop` | Task chạy ngầm |

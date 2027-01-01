@@ -408,7 +408,7 @@ Open **Cost** with the chart icon, or run `idev cost`. iDev counts in the unit y
 
 Every provider is shown the same way, also under **AI Quotas** in Hosts and in iDev Overview. Antigravity has one limit for Gemini and one for Claude and GPT. Each plan has its own week, so iDev never adds their percentages up.
 
-![Cost: weekly limit, use per day and where to use less](images/shot-cost.webp)
+![Cost: the 5-hour and weekly limits of Claude Code, Antigravity and Codex, and what each has used](images/shot-cost.webp)
 
 **Where to use less** points at use that brought nothing: sessions that grew too long, sessions picked up after the cache expired, heavy rule files. The amounts are upper estimates and overlap, so do not add them up.
 

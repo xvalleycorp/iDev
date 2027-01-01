@@ -44,6 +44,10 @@ Small sessions and a light start save a few percent each, not half. What the mod
 
 ![What sessions of a project open with, in iDev](docs/images/shot-tokens.webp)
 
+The **Cost** page shows the 5-hour and weekly limits of Claude Code, Antigravity and Codex in the same way: how much is used, when it resets, and where it ends at this pace.
+
+![Cost in iDev: the limits of every AI plan, and what each has used](docs/images/shot-cost.webp)
+
 ## Is the evidence any good?
 
 A check that passes can still miss a mistake. iDev asks three more questions about the items in your plan:

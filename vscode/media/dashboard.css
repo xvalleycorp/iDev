@@ -1,6 +1,7 @@
 /* Overview Dashboard */
 header h1 { margin-top: 6px; font-size: 1.9em; }
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 10px; margin: 14px 0 18px; }
+@media (min-width: 560px) { .kpis:has(> :nth-child(8)) { grid-template-columns: repeat(4, 1fr); } } /* đủ mọi hãng là tám ô: hai hàng bốn, không để một ô rớt lại */
 .kpi { padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--vscode-editorWidget-background, rgba(128,128,128,.06)); }
 .kpi b { display: block; font-size: 1.7em; line-height: 1.15; font-variant-numeric: tabular-nums; }
 .kpi span { color: var(--soft); font-size: .88em; }
