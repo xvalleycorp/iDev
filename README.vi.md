@@ -195,7 +195,7 @@ iDev tự làm: session không dùng được đóng sau 30 phút, hoặc 10 ph�
 Máy khởi động lại, ngủ dậy hay mất mạng: tab session và trang Plan tự nối lại, hoặc bấm **Reconnect** ở đầu trang. Cost và Security ghi rõ máy nào đang thiếu số, rồi tự đọc thêm khi nối được. Tin gõ lúc chưa nối được giữ lại và gửi khi nối xong, mỗi tin chỉ chạy một lần. Lượt đang chạy mà bị cắt ngang thì có nút **Resume** để agent làm tiếp.
 
 Trong bảng **Hosts** và khung chat (từ 0.10.0):
-- **AI Quotas** hiển thị trực tiếp hạn mức **Claude** (5 giờ, tuần) và **Antigravity** (Gemini, Claude/GPT) kèm nút **Refresh**; bấm vào mở trang Cost.
+- **AI Quotas** hiển thị hạn mức 5 giờ và hạn mức tuần của **Claude**, **Antigravity** (Gemini, Claude/GPT) và **Codex** theo cùng một cách, kèm nút **Refresh**; bấm vào mở trang Cost.
 - **Đổi tài khoản / Đăng xuất**: bấm vào dòng tài khoản Claude Code hoặc Antigravity ở từng máy (local hoặc remote) để **Switch Account** (tự đăng xuất trước, mở trình duyệt, forward OAuth callback về máy đang ngồi) hoặc chuột phải chọn **Sign Out**.
 - **Chế độ Hybrid trong session**: nút **`⇄ Antigravity` / `⇄ Claude Code`** chuyển agent giữ nguyên mạch hội thoại và tự tóm tắt ngữ cảnh; gõ `/claude ...` hoặc `/agy ...` để định tuyến riêng một lượt; bật **`Hybrid: ON`** để tự chuyển sang agent còn lại khi chạm limit/quota hoặc lỗi đăng nhập.
 - **iDev Overview** (nút bảng điều khiển trên tiêu đề Hosts/Projects) gom KPI, AI Quotas, sức khỏe máy, tiến độ Plan và các Task/Challenge gần đây vào một màn hình. Kết quả **Task / Challenge** và các báo cáo AI (`ask`, `review`, Cost AI, Audit AI, Dependencies) đều mở bằng giao diện trực quan có link `file:line` và nút xem Markdown thô dự phòng.
@@ -206,10 +206,9 @@ Trang **Cost** và `idev cost [DỰ_ÁN] [week|SỐ_NGÀY]` tính bằng đúng 
 
 | Trả bằng | Hiện |
 |---|---|
-| Gói Claude | % giới hạn tuần. Con số chung là do Claude đo; phần của từng dự án là ước tính |
+| Gói Claude, Antigravity, Codex | % giới hạn tuần của từng gói, và khi nào làm mới. Con số chung là do hãng đo; phần của từng dự án là ước tính |
 | API key | USD theo giá niêm yết |
 | Phiên dùng cả hai | tách riêng, ghi "up to": Claude Code không ghi lượt nào trả bằng gì |
-| Antigravity | tên gói và token trong Cost; quota `%` còn lại (Gemini và Claude/GPT) xem trực tiếp qua `agy usage` trong mục **AI Quotas** (Hosts) và **iDev Overview** |
 | Model tự chạy | token |
 
 - Anthropic không công bố một token chiếm bao nhiêu % gói, nên iDev chia con số đo được theo giá API của token từng dự án. Đối chiếu ba lần đo trong ngày 30/12/2026, tỉ lệ này lệch khoảng 4%. Chat trong app Claude cũng dùng chung giới hạn và bị tính lẫn vào.

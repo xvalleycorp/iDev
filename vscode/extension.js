@@ -21,7 +21,7 @@ const STATE = {
   running: ['sync~spin', undefined, () => tr('running')], done: ['pass', 'testing.iconPassed', () => tr('done')], failed: ['error', 'testing.iconFailed', () => tr('failed')],
   stopped: ['circle-slash', undefined, () => tr('stopped')], lost: ['question', 'list.warningForeground', () => tr('lost')],
 }
-let hosts = [], groups = [], quota = null, agyQuota = null, quotaAt = 0, quotaBusy = false, out, seen, timer, busy = null, again = false, problem = '', visible = 0, watching = false
+let hosts = [], groups = [], quota = null, quotaAt = 0, quotaBusy = false, out, seen, timer, busy = null, again = false, problem = '', visible = 0, watching = false
 const changed = new vscode.EventEmitter(), views = {}
 const pages = new Map(), pageChanged = new vscode.EventEmitter()
 
@@ -299,18 +299,12 @@ function trunk() {
   })]
 }
 
+// Mọi hãng trong một danh sách, từ `idev cost`: agent, nhóm model, gói, đã dùng bao nhiêu, khi nào đặt lại
 function readQuota(force = false) {
-  if (quotaBusy || (!force && quota && agyQuota && Date.now() - quotaAt < 300000)) return
+  if (quotaBusy || (!force && quota && Date.now() - quotaAt < 300000)) return
   quotaBusy = true
-  const tasks_ = [
-    idev(['cost', 'week', '--json']).then(text => { quota = JSON.parse(text) }).catch(e => out.appendLine(`quota claude: ${e.message}`)),
-    (async () => {
-      const l = [...chat.links.values()].find(x => x.up && x.accounts?.agy?.in) || [...chat.links.values()].find(x => x.up)
-      if (!l) return
-      agyQuota = await l.ask('quota')
-    })().catch(e => out.appendLine(`quota agy: ${e.message}`)),
-  ]
-  Promise.allSettled(tasks_).finally(() => { quotaAt = Date.now(); quotaBusy = false; changed.fire(); dashboard.poke() })
+  idev(['cost', 'week', '--json']).then(text => { quota = JSON.parse(text); for (const l of quota.limits || []) { l.agent ??= 'Claude Code'; l.pool ??= ''; l.pay ??= 'plan' } }).catch(e => out.appendLine(`quota: ${e.message}`))
+    .finally(() => { quotaAt = Date.now(); quotaBusy = false; changed.fire(); dashboard.poke() })
 }
 
 const left = ts => {
@@ -327,111 +321,36 @@ const meterBar = (pct, width = 10) => {
 }
 
 function quotaNode() {
-  const groups = []
-  const limits = quota?.limits || []
-  const agyItems = agyQuota?.agy || []
-  const openCost = { command: 'idev.cost', title: 'Open Cost' }
-  const isExpired = l => Date.now() / 1000 >= l.resets
-  const isClaudeHot = l => !isExpired(l) && (l.pct >= 85 || (l.pace && l.pace > 100))
-
-  if (limits.length) {
-    const sorted = [...limits].sort((a, b) => {
-      const rank = x => x.kind === 'weekly' ? (x.scope ? 1 : 0) : 2
-      return rank(a) - rank(b)
+  const limits = quota?.limits || [], openCost = { command: 'idev.cost', title: 'Open Cost' }
+  const expired = l => Date.now() / 1000 >= l.resets, used = l => expired(l) ? 0 : l.pct
+  const hot = l => !expired(l) && (l.pct >= 85 || l.pace > 100)
+  const brief = ls => { const w = ls.find(l => l.kind === 'weekly' && !l.scope), h = ls.find(l => l.kind !== 'weekly'); return [w ? `W ${pctTxt(used(w))}` : '', h ? `5h ${pctTxt(used(h))}` : ''].filter(Boolean).join(' · ') }
+  const row = (agent, l) => {
+    const label = l.kind === 'weekly' ? (l.scope ? tr('Weekly ({0})', l.scope) : tr('Weekly')) : tr('5-hour')
+    const when = expired(l) ? tr('already reset') : l.idle ? tr('starts with the next use') : tr('resets {0}', left(l.resets))
+    return node(`${label}: ${pctTxt(used(l))}`, {
+      id: `quota-${agent}-${l.pool}-${l.kind}-${l.scope || 'all'}`,
+      description: expired(l) ? tr('reset · waiting for new reading') : `${meterBar(l.pct)} · ${when}`,
+      tooltip: tr('{0}, {1}\nUsed: {2}{3}\n{4}\nLast seen {5}m ago\nClick to open full Cost report', [agent, l.pool, l.tier].filter(Boolean).join(' · '), label, pctTxt(used(l)), !expired(l) && l.pace ? tr(', pace {0}', pctTxt(l.pace)) : '', when, Math.max(0, Math.round((Date.now() / 1000 - l.to) / 60))),
+      iconPath: hot(l) ? yellow : icon('pulse'), command: openCost,
     })
-    const claudeKids = sorted.map(l => {
-      const label = l.kind === 'weekly' ? (l.scope ? tr('Weekly ({0})', l.scope) : tr('Weekly')) : tr('5-hour')
-      const expired = isExpired(l)
-      const hot = isClaudeHot(l)
-      const pace = !expired && l.pace ? tr(', pace {0}', pctTxt(l.pace)) : ''
-      const seenAgo = Math.max(0, Math.round((Date.now() / 1000 - l.to) / 60))
-      const when = expired ? tr('already reset') : tr('resets {0}', left(l.resets))
-      return node(`${label}: ${expired ? '0%' : pctTxt(l.pct)}`, {
-        id: `quota-claude-${l.kind}-${l.scope || 'all'}`,
-        description: expired ? tr('reset · waiting for new reading') : `${meterBar(l.pct)} · ${when}`,
-        tooltip: tr('Claude Code — {0} ({1})\nUsed: {2}{3}\n{4}\nLast seen {5}m ago\nClick to open full Cost report', label, l.tier || 'Claude', expired ? tr('reset (was {0})', pctTxt(l.pct)) : pctTxt(l.pct), pace, expired ? tr('Window already reset') : tr('Resets in {0}', left(l.resets)), seenAgo),
-        iconPath: hot ? yellow : icon('pulse'),
-        command: openCost,
-      })
+  }
+  const groups = Object.entries(AGENTS).map(([a, agent]) => {
+    const mine = limits.filter(l => l.agent === agent), id = `quota-group-${a}`
+    if (!mine.length) {
+      // Đã cài hay đã đăng nhập mà chưa đọc được giới hạn thì nói ra, đừng để trống
+      const signed = [...chat.links.values()].some(x => x.accounts?.[a]?.in)
+      if (!signed && !hosts.some(h => h.info.agents?.includes(a))) return null
+      return node(agent, { id, description: quotaBusy ? tr('loading…') : signed ? tr('no reading yet') : tr('not signed in'), tooltip: tr('iDev has no limits of {0} yet. They appear once {0} is signed in on a host and has answered.', agent), iconPath: icon('pulse'), command: openCost })
+    }
+    const pools = [...new Set(mine.map(l => l.pool))], tier = mine.find(l => l.tier)?.tier || '', of = pool => mine.filter(l => (l.pool) === pool)
+    return node(agent, {
+      id, iconPath: mine.some(hot) ? yellow : icon('pulse'), shut: false,
+      description: [tier, pools.length > 1 ? '' : brief(mine)].filter(Boolean).join(' · '),
+      tooltip: tr('How much of each {0} limit is used, and when it resets.', agent),
+      kids: pools.length > 1 ? pools.map(pool => node(pool, { id: `${id}-${pool}`, description: brief(of(pool)), iconPath: of(pool).some(hot) ? yellow : icon('layers'), shut: false, kids: of(pool).map(l => row(agent, l)) })) : mine.map(l => row(agent, l)),
     })
-    const wMain = sorted.find(l => l.kind === 'weekly' && !l.scope)
-    const h5 = sorted.find(l => l.kind !== 'weekly')
-    const tier = sorted.find(l => l.tier)?.tier
-    const claudeDesc = [
-      tier || '',
-      wMain ? `W ${isExpired(wMain) ? 'reset' : pctTxt(wMain.pct)}` : '',
-      h5 ? `5h ${isExpired(h5) ? 'reset' : pctTxt(h5.pct)}` : '',
-    ].filter(Boolean).join(' · ')
-    groups.push(node('Claude Code', {
-      id: 'quota-group-claude',
-      description: claudeDesc,
-      tooltip: tr('Claude Code quota limits{0}. Expand to view Weekly and 5-hour windows.', tier ? ` (${tier})` : ''),
-      iconPath: sorted.some(isClaudeHot) ? yellow : icon('pulse'),
-      shut: false,
-      kids: claudeKids,
-    }))
-  }
-
-  if (agyItems.length) {
-    const pools = new Map()
-    for (const a of agyItems) {
-      if (!pools.has(a.pool)) pools.set(a.pool, [])
-      pools.get(a.pool).push(a)
-    }
-    const poolNodes = []
-    for (const [poolName, items] of pools) {
-      const sorted = [...items].sort((a, b) => (a.kind === 'weekly' ? 0 : 1) - (b.kind === 'weekly' ? 0 : 1))
-      const cleanName = poolName.replace(/\s+models$/i, '')
-      const wItem = sorted.find(x => x.kind === 'weekly')
-      const hItem = sorted.find(x => x.kind !== 'weekly')
-      const poolHot = sorted.some(x => x.remaining <= 15)
-      const poolDesc = tr('{0} left', [
-        wItem ? `W ${pctTxt(wItem.remaining)}` : '',
-        hItem ? `5h ${pctTxt(hItem.remaining)}` : '',
-      ].filter(Boolean).join(' · '))
-      const poolKids = sorted.map(a => {
-        const label = a.kind === 'weekly' ? tr('Weekly') : tr('5-hour')
-        const resetNote = a.resets ? tr('resets {0}', left(a.resets)) : a.resets_text || ''
-        return node(tr('{0}: {1} left', label, pctTxt(a.remaining)), {
-          id: `quota-agy-${poolName}-${a.kind}`,
-          description: `${meterBar(a.used)}${resetNote ? ` · ${resetNote}` : ''}`,
-          tooltip: tr('Antigravity — {0} ({1})\nRemaining: {2} (used {3})\n{4}\nClick to open full Cost report', poolName, label, pctTxt(a.remaining), pctTxt(a.used), resetNote),
-          iconPath: a.remaining <= 15 ? yellow : icon('sparkle'),
-          command: openCost,
-        })
-      })
-      poolNodes.push(node(cleanName, {
-        id: `quota-agy-pool-${poolName}`,
-        description: poolDesc,
-        tooltip: tr('Antigravity — {0}. Expand to view Weekly and 5-hour limits.', poolName),
-        iconPath: poolHot ? yellow : icon('layers'),
-        shut: false,
-        kids: poolKids,
-      }))
-    }
-    const gTop = agyItems.find(a => /gemini/i.test(a.pool) && a.kind === 'weekly') || agyItems[0]
-    const agyDesc = [
-      quota?.google || '',
-      gTop ? tr('{0} {1} left', gTop.pool.replace(/\s+models$/i, ''), pctTxt(gTop.remaining)) : '',
-    ].filter(Boolean).join(' · ')
-    groups.push(node('Antigravity', {
-      id: 'quota-group-agy',
-      description: agyDesc,
-      tooltip: tr('Antigravity quota limits grouped by model pool.'),
-      iconPath: agyItems.some(a => a.remaining <= 15) ? yellow : icon('sparkle'),
-      shut: false,
-      kids: poolNodes,
-    }))
-  } else if (quota?.google || hosts.some(h => h.info.agents?.includes('agy'))) {
-    const planName = quota?.google || tr('Google sign-in')
-    groups.push(node('Antigravity', {
-      id: 'quota-group-agy',
-      description: `${planName}${agyQuota?.error ? ` · ${agyQuota.error}` : quotaBusy ? tr(' · loading…') : ''}`,
-      tooltip: tr('Antigravity ({0})\n{1}\nClick refresh on AI Quotas or open Cost.', planName, agyQuota?.error || tr('Live quota not loaded yet.')),
-      iconPath: icon('sparkle'),
-      command: openCost,
-    }))
-  }
+  }).filter(Boolean)
 
   if (!groups.length) {
     return [node(tr('AI Quotas'), {
@@ -442,19 +361,12 @@ function quotaNode() {
       command: openCost,
     })]
   }
-  const top = limits.find(l => l.kind === 'weekly' && !l.scope) || limits[0]
-  const gTop = agyItems.find(a => /gemini/i.test(a.pool) && a.kind === 'weekly') || agyItems[0]
-  const hot = limits.some(isClaudeHot) || agyItems.some(a => a.remaining <= 15)
-  const desc = [
-    top ? tr('Claude {0}', isExpired(top) ? 'reset' : pctTxt(top.pct)) : '',
-    gTop ? tr('Gemini {0} left', pctTxt(gTop.remaining)) : '',
-  ].filter(Boolean).join(' · ') || quota?.google || ''
   return [node(tr('AI Quotas'), {
     id: 'ai-quotas',
     contextValue: 'aiquotas',
-    description: desc,
+    description: limits.filter(l => l.kind === 'weekly' && !l.scope).map(l => `${quota.plans?.[l.pay]?.name || 'Claude'} ${pctTxt(used(l))}`).join(' · '),
     tooltip: tr('Usage and quota limits grouped by provider and model pool. Expand groups for details or click a limit for full Cost report.'),
-    iconPath: hot ? yellow : icon('graph'),
+    iconPath: limits.some(hot) ? yellow : icon('graph'),
     shut: false,
     kids: groups,
   })]
@@ -874,7 +786,7 @@ const DO = {
   },
   show: n => show(n.data),
   dashboard: () => { readQuota(); dashboard.open() },
-  refreshQuotas: () => { quota = null; agyQuota = null; readQuota(true); vscode.window.setStatusBarMessage(tr('Refreshing AI quotas…'), 4000) },
+  refreshQuotas: () => { quota = null; readQuota(true); vscode.window.setStatusBarMessage(tr('Refreshing AI quotas…'), 4000) },
   cost: n => { const p = n?.data?.path && projects().find(p => p.host === n.data.host && p.path === n.data.path); return cost.open(p) },
   audit: n => audit.open(n?.data?.path && projects().find(p => p.host === n.data.host && p.path === n.data.path)),
   plan: async n => { const t = n?.data, p = t?.root ? projects().find(p => p.host === t.host && p.path === t.root) || { host: t.host, name: t.call, path: t.root } : await pickProject(n, tr('Plan')); if (p) plan.open(p, t?.root && t.plan ? `${t.plan.file}#${t.plan.key}` : '') },
@@ -974,7 +886,7 @@ exports.activate = ctx => {
         const l = chat.links.get(name), now = l?.load || { state: 'ok', free: i.memFree, swap: i.swapUsedGB }
         return { name, ok: !!i.ok, chip: i.chip, memGB: i.memGB, memFree: now.free ?? i.memFree, swap: now.swap ?? i.swapUsedGB, cores: i.cores, load: i.load, diskFreeGB: i.diskFreeGB, gpu: now.gpu, loadState: now.state || 'ok' }
       }),
-      quota, agyQuota, quotaBusy,
+      quota, quotaBusy,
       projects: projects(),
       tasks: jobs,
       needsYou,

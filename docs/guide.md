@@ -43,7 +43,7 @@ What each agent can do in iDev today:
 |---|---|---|---|
 | Claude Code | Yes | Yes | Yes |
 | Antigravity | Yes | Yes | Yes |
-| Codex | Yes | Not yet | Not yet |
+| Codex | Yes, with `codex-acp` | Not yet | Yes |
 
 macOS is where iDev is used every day. Linux and WSL2 support is new and has been tested little. Please [report what does not work](https://github.com/xvalleycorp/idev/issues).
 
@@ -393,10 +393,11 @@ Open **Cost** with the chart icon, or run `idev cost`. iDev counts in the unit y
 
 | You pay with | You see |
 |---|---|
-| A Claude plan | Share of the weekly limit. The total is measured by Claude; the share of each project is an estimate |
+| A Claude, Antigravity or Codex plan | The 5-hour and weekly limits, how much is used and when each resets, and the share of each project. The totals are measured by the provider; the share of each project is an estimate |
 | An API key | US dollars at list prices |
-| Antigravity | Tokens in Cost, and the remaining quota under **AI Quotas** in Hosts |
 | Your own models | Tokens |
+
+Every provider is shown the same way, also under **AI Quotas** in Hosts and in iDev Overview. Antigravity has one limit for Gemini and one for Claude and GPT. Each plan has its own week, so iDev never adds their percentages up.
 
 ![Cost: weekly limit, use per day and where to use less](images/shot-cost.webp)
 

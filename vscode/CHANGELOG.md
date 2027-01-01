@@ -6,8 +6,10 @@ All notable changes to the **iDev** VS Code extension are documented in this fil
 
 ### Added
 - **Work on another host for a while.** When a project's host is overloaded and another one is idle, right-click the project and choose **Work on Another Host for a While…**. It still belongs to its own host and stays there in the list, but agents, terminals and commands run on the other one, and open sessions continue there. **Bring Back** takes everything home, compares checksums and then deletes the copy on the other host. Also `idev lend PROJECT HOST` and `idev back PROJECT`. Hosts need `idev deploy` once.
+- **The same numbers for every AI provider.** Cost, AI Quotas and Overview now show the 5-hour and weekly limits of Claude Code, Antigravity (Gemini, and Claude and GPT) and Codex in one way: how much is used, when it resets, where it ends at this pace, and the share of each project, model and session. Cost used to show them for Claude only. Each plan has its own week, and their percentages are never added up. `idev cost` prints the same. Codex sessions are counted too. Hosts need `idev deploy` once; until then the limits and shares of Antigravity and Codex on them may be missing.
 
 ### Fixed
+- The reset time of Antigravity limits is shown again, and Codex chat is only offered on hosts that have `codex-acp`. The `codex` command alone cannot chat with iDev.
 - **Packages missing on a host no longer look like broken code.** A check that stops because Maven, Gradle, Cargo, npm or Go cannot download what it needs now says “could not tell” and why. Until now the plan item was shown as broken. The agent is no longer asked to fix it either.
 - `idev plan PROJECT loopholes`, `weigh` and `challenge` take the agent before or after the plan item. An agent named after the item used to be ignored without a word, and another one did the work. A word iDev does not know is now an error.
 - When an agent has no quota left, iDev shows the command that gives the same work to the other one. It does not do so where that one would review its own work.

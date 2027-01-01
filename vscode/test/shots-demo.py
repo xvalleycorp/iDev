@@ -51,30 +51,33 @@ STATUS = [{"name": n, "ip": "local" if me else "", "self": me, "root": "/work", 
 day = lambda n: time.strftime("%Y-%m-%d", time.localtime(NOW - n * D))
 USE = {"payments-api": ("build-server", 1.0), "storefront-web": ("build-server", .8), "mobile-app": ("mac-mini", .55), "data-pipeline": ("build-server", .3), "docs-site": ("laptop", .14)}
 SHAPE = [7, 11, 9, 15, 12, 6, 14]  # triệu token mỗi ngày, cũ trước
-MODELS = [("Opus", .7), ("Sonnet", .3)]
-def cell(h, p, n, m, k, model, part):  # đúng thứ tự cột trong media/cost.js
+MODELS = [("Opus", .5, "plan"), ("Sonnet", .2, "plan"), ("gemini-4-helium", .3, "google")]
+WEEK = {"plan": 46, "google": 31}  # mỗi gói một giới hạn tuần riêng
+def cell(h, p, n, m, k, model, part, pay):  # đúng thứ tự cột trong media/cost.js
     load, read, out = int(m * k * part * 3e5), int(m * k * part * 6.4e6), int(m * k * part * 6e4)
     a, b, c = load * 6e-6, read * .5e-6, out * 25e-6
-    return [h, p, day(6 - n), 0, model, 0, int(m * k * part * 60), load, read, out, 0, a + b + c, a, b, "plan", 0]
+    return [h, p, day(6 - n), int(pay == "google"), model, 0, int(m * k * part * 60), load, read, out, 0, a + b + c, a, b, pay, 0]
 CELLS = [cell(h, p, n, m, k, *x) for n, m in enumerate(SHAPE) for p, (h, k) in USE.items() for x in MODELS]
-total, money = sum(sum(c[7:10]) for c in CELLS), sum(c[11] for c in CELLS)
-for c in CELLS: c[15] = round(46 * c[11] / money, 5)
-SESSIONS = [{"id": str(n), "host": h, "project": p, "title": t, "model": "Opus", "tokens": k * 10**6, "cost": k * .7, "plan": round(k * .7 * 46 / money, 2), "pay": "plan", "calls": k * 6, "peak": f * 1000, "to": NOW - n * 9000} for n, (h, p, t, k, f) in enumerate([
+money = {w: sum(c[11] for c in CELLS if c[14] == w) for w in WEEK}
+for c in CELLS: c[15] = round(WEEK[c[14]] * c[11] / money[c[14]], 5)
+SESSIONS = [{"id": str(n), "host": h, "project": p, "title": t, "model": "Opus", "tokens": k * 10**6, "cost": k * .7, "plan": round(k * .7 * 46 / money["plan"], 2), "pay": "plan", "calls": k * 6, "peak": f * 1000, "to": NOW - n * 9000} for n, (h, p, t, k, f) in enumerate([
     ("build-server", "payments-api", "Make webhook retries safe", 41, 172), ("build-server", "storefront-web", "Speed up checkout page", 33, 158), ("mac-mini", "mobile-app", "Offline cart that syncs on reconnect", 21, 131)])]
 find = lambda project, host, plan, say, fix, kind="waste": {"project": project, "host": host, "kind": say[:9], "pay": "plan", "n": 3, "save": plan * 2.0, "plan": plan, "sessions": [], "in": 3, "class": kind, "fix": fix, "say": say}
 FINDINGS = [find("payments-api", "build-server", 4.1, "3 sessions ran past 150k tokens, and every call read all of it again", "Start a new session for the next piece of work, or press Compact between steps"),
             find("storefront-web", "build-server", 2.6, "5 sessions were picked up again after their cache had expired", "Finish a piece of work before the break, or start fresh with a short brief"),
             find("mobile-app", "mac-mini", 1.2, "A session opens with 38k tokens of rules before the first question", "Shorten CLAUDE.md and move rare rules to their own files")]
-COST = {"at": NOW, "days": 7, "google": "Google AI Pro", "hosts": [{"name": n, "tier": "Max 5x"} for n, *_ in HOSTS], "cells": CELLS, "since": NOW - 6 * D, "weeks": 1, "past": 0, "full": False, "guess": False, "off": [], "priced": "December 2026", "sessions": SESSIONS, "findings": FINDINGS,
-        "projects": [{"host": h, "name": p, "tokens": (t := sum(sum(c[7:10]) for c in CELLS if c[1] == p)), "plan": round(46 * t / total, 1), "past": 0, "cost": 1} for p, (h, _) in USE.items()],
-        "limits": [{"tier": "Max 5x", "kind": "weekly", "scope": "", "resets": NOW + 3 * D + 5 * H, "from": NOW - 3.8 * D, "to": NOW - 120, "pct": 46, "pace": 85}, {"tier": "Max 5x", "kind": "session", "scope": "", "resets": NOW + 2 * H + 900, "from": NOW - 2.7 * H, "to": NOW - 120, "pct": 71, "pace": None}]}
+def limit(pay, agent, pool, tier, kind, pct, resets):
+    span = 7 * D if kind == "weekly" else 5 * H
+    return {"pay": pay, "agent": agent, "pool": pool, "tier": tier, "kind": kind, "scope": "", "pct": pct, "resets": NOW + resets, "from": NOW + resets - span, "to": NOW - 120, "idle": False, "pace": round(pct * span / (span - resets)) if kind == "weekly" else None}
+COST = {"at": NOW, "days": 7, "plans": {"plan": {"name": "Claude", "agent": "Claude Code", "pool": ""}, "google": {"name": "Gemini", "agent": "Antigravity", "pool": "Gemini"}, "google2": {"name": "Antigravity Claude/GPT", "agent": "Antigravity", "pool": "Claude and GPT"}}, "hosts": [{"name": n, "tier": "Max 5x"} for n, *_ in HOSTS], "cells": CELLS, "since": NOW - 6 * D, "weeks": 1, "past": 0, "full": False, "guess": False, "off": [], "priced": "December 2026", "sessions": SESSIONS, "findings": FINDINGS,
+        "projects": [{"host": h, "name": p, "tokens": sum(sum(c[7:10]) for c in CELLS if c[1] == p), **{w: round(sum(c[15] for c in CELLS if c[1] == p and c[14] == w), 1) for w in WEEK}, "past": 0, "cost": 1} for p, (h, _) in USE.items()],
+        "limits": [limit("plan", "Claude Code", "", "Max 5x", "weekly", 46, 3 * D + 5 * H), limit("plan", "Claude Code", "", "Max 5x", "session", 71, 2 * H + 900), limit("google", "Antigravity", "Gemini", "Google AI Pro", "weekly", 31, 4 * D), limit("google", "Antigravity", "Gemini", "Google AI Pro", "session", 8, 3 * H),
+                   limit("google2", "Antigravity", "Claude and GPT", "Google AI Pro", "weekly", 41, 4 * D), limit("google2", "Antigravity", "Claude and GPT", "Google AI Pro", "session", 16, 3 * H)]}
 extra = lambda kind, name, source, tokens, last=None, parts=(), uses=0: {"id": f"{kind}/{name}", "kind": kind, "name": name, "source": source, "off": False, "here": False, "tokens": tokens, "sessions": 34, "share": 0, "parts": list(parts), "uses": uses, "last": NOW - last * D if last is not None else 0, "suggest": last is None}
 EXTRAS = {"days": 30, "sessions": 34, "enough": True, "opens": 31400, "items": [
     extra("plugin", "design-tools@design", "plugin", 2650, None, [f"s{n}" for n in range(9)]), extra("mcp", "claude.ai Calendar", "mcp", 1840), extra("plugin", "postgres@postgres", "plugin", 1120, 1, ["query", "schema"], 41),
     extra("mcp", "issue-tracker", "mcp", 960, 0, uses=63), extra("skill", "anthropic-skills:pptx", "account", 410), extra("skill", "anthropic-skills:xlsx", "account", 390), extra("skill", "anthropic-skills:docx", "account", 340), extra("skill", "release-notes", "user", 250)], "share": 0.023}
 EXTRAS["tokens"] = sum(x["tokens"] for x in EXTRAS["items"] if x["suggest"])
-pool = lambda name, kind, left, resets: {"pool": name, "kind": kind, "remaining": left, "used": 100 - left, "resets": NOW + resets, "resets_text": ""}
-QUOTA = {"at": NOW, "agy": [pool("Gemini models", "weekly", 78, 4 * D), pool("Gemini models", "five_hour", 92, 3 * H), pool("Claude and GPT models", "weekly", 59, 4 * D), pool("Claude and GPT models", "five_hour", 84, 3 * H)]}
 
 pick = lambda i, name, now, *all_: {"id": i, "name": name, "type": "select", "currentValue": now, "options": [{"value": v, "name": n} for v, n in all_]}
 OLD = """export async function onPaymentEvent(event: PaymentEvent) {
@@ -120,7 +123,7 @@ CLAIMS = [
 SHOW = {**mine(TASKS, "build-server")[0], "title": "7 finished items, checked against today's code", "file": "docs/ROADMAP.md", "check": "", "turn_list": [], "parsed": {"rows": CLAIMS, "gaps": ["No plan item covers what happens when the payment provider is down."]}}
 
 LOAD = {n: {"state": "ok", "free": i["memFree"], "swap": i["swapUsedGB"], "moving": 0} for n, _, i in HOSTS}
-DATA = {"status": STATUS, "cost": COST, "quota": QUOTA, "open": OPEN, "context": CONTEXT, "show": SHOW, "extras": EXTRAS, "load": LOAD, "chats": {n: mine(CHATS, n) for n, *_ in HOSTS},
+DATA = {"status": STATUS, "cost": COST, "open": OPEN, "context": CONTEXT, "show": SHOW, "extras": EXTRAS, "load": LOAD, "chats": {n: mine(CHATS, n) for n, *_ in HOSTS},
         "ports": {"laptop": [{"port": 5173, "path": "/work/docs-site", "pid": 1, "inner": False, "app": "vite"}]}}
 
 root = Path(sys.argv[1]).resolve(); root.mkdir(parents=True)
@@ -203,7 +206,7 @@ elif a[0] == "hub":
     put({{"ev": "load", **data["load"][h]}}); put({{"ev": "chats", "chats": data["chats"][h]}}); put({{"ev": "ports", "ports": [{{**p, "inner": False}} for p in data["ports"].get(h, [])]}})
     for l in sys.stdin:
         m = json.loads(l); op = m.get("op")
-        put({{"id": m["id"], "ok": data[op]}} if op in ("quota", "open", "context") else {{"id": m["id"], "ok": {{"groups": [], "at": 0}} if op == "usage" else True}} if op in ("ping", "usage", "shut") else {{"id": m["id"], "error": "demo"}})
+        put({{"id": m["id"], "ok": data[op]}} if op in ("open", "context") else {{"id": m["id"], "ok": {{"groups": [], "at": 0}} if op == "usage" else True}} if op in ("ping", "usage", "shut") else {{"id": m["id"], "error": "demo"}})
 elif a[0] == "plan":
     if a[1] == "-H": a = [a[0], *a[3:]]
     sys.exit(subprocess.run([sys.executable, {str(run)!r}, "plan", {str(real)!r}, *a[2:]], env={{**os.environ, "HOME": {str(home)!r}, "GIT_CONFIG_GLOBAL": {str(home / ".gitconfig")!r}}}).returncode)

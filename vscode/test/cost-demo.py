@@ -41,13 +41,30 @@ iso = lambda t: time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(t))
     {"kind": "session", "group": "session", "percent": 12, "resets_at": iso(NOW + 7200), "scope": None}, {"kind": "weekly_all", "group": "weekly", "percent": 41, "percent_precise": 40.6, "resets_at": iso(RESET), "scope": None},
     {"kind": "weekly_scoped", "group": "weekly", "percent": 18, "resets_at": iso(RESET), "scope": {"model": {"display_name": "Fable"}}}]}}}))
 
+# Antigravity và Codex nháp: hạn mức lấy từ hai lệnh giả, Codex có thêm một phiên. Cùng hình dạng với test/cost.py.
+(home / "bin").mkdir(exist_ok=True)
+bucket = lambda window, left, at: {"window": window, "remaining_fraction": left, "reset_time": at}
+USAGE = {"command": {"data": {"groups": [{"name": "Gemini models", "buckets": [bucket("weekly", .27, iso(NOW + 3 * 86400)), bucket("5h", .9, iso(NOW + 9000))]}, {"name": "Claude and GPT models", "buckets": [bucket("weekly", 1, ""), bucket("5h", 1, "")]}]}}}
+window = lambda m, used, at: {"usedPercent": used, "windowDurationMins": m, "resetsAt": int(at)}
+LIMITS = {"account/read": {"account": {"type": "chatgpt", "email": "x@example.com", "planType": "plus"}}, "account/rateLimits/read": {"rateLimits": {}, "rateLimitsByLimitId": {"codex": {"primary": window(300, 22, NOW + 5400), "secondary": window(10080, 64, NOW + 4 * 86400)}}}}
+(home / "bin/agy").write_text(f"#!{sys.executable}\nimport sys\nprint('Logged in as x@example.com' if 'login' in sys.argv else {J.dumps(USAGE)!r})\n")
+(home / "bin/codex").write_text(f"#!{sys.executable}\nimport json, sys\nfor l in sys.stdin:\n    m = json.loads(l)\n    if 'id' in m: print(json.dumps({{'id': m['id'], 'result': {LIMITS!r}.get(m['method'], {{}})}}), flush=True)\n")
+for n in ("agy", "codex"):
+    (home / "bin" / n).chmod(0o755)
+cx = home / ".codex/sessions/2027/01/01"; cx.mkdir(parents=True)
+(home / ".codex/auth.json").write_text("{}")
+rows = [("session_meta", 0, {"session_id": "phien-g", "id": "phien-g", "cwd": str(p), "model_provider": "openai", "thread_source": "user", "source": "exec"}), ("turn_context", 0, {"cwd": str(p)})]
+for n in range(40):
+    rows += [("token_usage_record", 90000 - n * 1500, {"thread_id": "phien-g", "response_id": f"r{n}", "model": "gpt-6.2-sol", "usage": {"input_tokens": 9000 + n * 3000, "cached_input_tokens": n * 3000, "cache_write_input_tokens": 0, "output_tokens": 1500, "reasoning_output_tokens": 500}}), ("event_msg", 90000 - n * 1500, {"type": "token_count", "rate_limits": {"limit_id": "codex", "primary": {"used_percent": 1}}})]
+(cx / "rollout-g.jsonl").write_text("\n".join(json.dumps({"timestamp": iso(NOW - ago), "type": t, "payload": x}) for t, ago, x in rows) + "\n")
+
 # Lệnh idev giả của plan-demo.py không biết `cost`: bọc nó lại, gọi idev-cost thật qua đủ các bước.
 old, real = Path(sys.argv[1]).resolve() / "idev", Path(__file__).resolve().parents[2] / "bin/idev-cost"
 if not (old.with_name("idev-plan")).exists():
     old.rename(old.with_name("idev-plan"))
 old.write_text(f"""#!{sys.executable}
 import json, os, subprocess, sys, tempfile
-a, env = sys.argv[1:], {{**os.environ, "HOME": {str(home)!r}, "IDEV_HOME": {str(home / ".idev")!r}}}
+a, env = sys.argv[1:], {{**os.environ, "HOME": {str(home)!r}, "IDEV_HOME": {str(home / ".idev")!r}, "PATH": {str(home / "bin")!r} + os.pathsep + os.environ["PATH"]}}
 if a[:1] == ["extras"]:
     env.pop("IDEV_IN_TASK", None); a = a[3:] if a[1] == "-H" else a[1:]
     os.execve(sys.executable, [sys.executable, {str(real.with_name("idev-agent"))!r}, "extras", {str(p)!r}, *a[1:]], env)

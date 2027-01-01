@@ -145,7 +145,8 @@ AGENT_NAMES = {"claude": "Claude Code", "agy": "Antigravity", "codex": "Codex"}
 
 
 def has_codex() -> bool:
-    return bool(shutil.which("codex-acp") or (BASE / "acp/node_modules/.bin/codex-acp").exists() or shutil.which("codex"))
+    """Chat cần codex-acp: bản thân `codex` không nói ACP (không có lệnh `codex acp`, đã thử 0.180)."""
+    return bool(shutil.which("codex-acp") or (BASE / "acp/node_modules/.bin/codex-acp").exists())
 
 
 def installed_agents() -> list[dict]:
@@ -172,9 +173,7 @@ def command(agent: str) -> list[str]:
         local_bin = BASE / "acp/node_modules/.bin/codex-acp"
         if local_bin.exists():
             return [*low, str(local_bin)]
-        if shutil.which("codex-acp"):
-            return [*low, shutil.which("codex-acp")]
-        return [*low, shutil.which("codex") or "codex", "acp"]
+        return [*low, shutil.which("codex-acp") or "codex-acp"]
     return [*low, shutil.which("node") or "node", str(BASE / "acp/node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js")]
 
 
@@ -539,7 +538,7 @@ class Chat:
         if target not in self.hub.agents:
             raise Failed(f"unknown agent: {target}")
         if target == "codex" and not has_codex():
-            raise Failed("Codex is not installed on this host (install codex or codex-acp)")
+            raise Failed("Codex chat needs codex-acp on this host: npm install -g @agentclientprotocol/codex-acp")
         if target == self.r["agent"]:
             return
         was_running = self.state != "idle"
@@ -1294,9 +1293,9 @@ class Hub:
                 rem = float(rem_s)
                 resets = None
                 if reset_s:
-                    rm = re.match(r"^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})(?:\s+([+-]\d{2})(?::?(\d{2}))?)?", reset_s)
+                    rm = re.match(r"^(\d{4}-\d{2}-\d{2})[T\s]+(\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?\s*(?:(Z|UTC)|([+-]\d{2})(?::?(\d{2}))?)?", reset_s, re.I)
                     if rm:
-                        tz = f"{rm.group(3)}:{rm.group(4) or '00'}" if rm.group(3) else ""
+                        tz = "+00:00" if rm.group(3) else f"{rm.group(4)}:{rm.group(5) or '00'}" if rm.group(4) else ""
                         try:
                             from datetime import datetime
                             resets = int(datetime.fromisoformat(f"{rm.group(1)}T{rm.group(2)}:00{tz}").timestamp())
@@ -1310,7 +1309,7 @@ class Hub:
                     "resets": resets,
                     "resets_text": reset_s,
                 })
-            return {"agy": items, "at": time.time(), **({"error": "not signed in"} if not items and "not signed in" in raw.lower() else {})}
+            return {"agy": items, "at": time.time(), **({"error": "not signed in"} if not items and re.search(r"not signed in|please sign in", raw, re.I) else {})}
         return await asyncio.get_running_loop().run_in_executor(None, look)
 
     def stop_login(self, agent: str):

@@ -43,7 +43,7 @@ Hiện nay mỗi agent làm được gì trong iDev:
 |---|---|---|---|
 | Claude Code | Có | Có | Có |
 | Antigravity | Có | Có | Có |
-| Codex | Có | Chưa | Chưa |
+| Codex | Có, cần `codex-acp` | Chưa | Có |
 
 iDev được dùng hằng ngày trên macOS. Phần hỗ trợ Linux và WSL2 còn mới, ít được thử. Gặp chỗ hỏng thì xin [báo cho chúng tôi](https://github.com/xvalleycorp/idev/issues).
 
@@ -393,10 +393,11 @@ Mở **Cost** bằng biểu tượng đồ thị, hoặc chạy `idev cost`. iDe
 
 | Bạn trả bằng | Bạn thấy |
 |---|---|
-| Gói Claude | Phần trăm giới hạn tuần. Con số tổng do Claude đo; phần của từng dự án là ước tính |
+| Gói Claude, Antigravity hoặc Codex | Hạn mức 5 giờ và hạn mức tuần, đã dùng bao nhiêu, khi nào làm mới, và phần của từng dự án. Con số tổng do hãng đo; phần của từng dự án là ước tính |
 | API key | Đô la Mỹ theo giá niêm yết |
-| Antigravity | Token trong Cost, và quota còn lại ở **AI Quotas** trong Hosts |
 | Model tự chạy | Token |
+
+Mọi hãng hiện theo cùng một cách, cả ở **AI Quotas** trong Hosts và trong iDev Overview. Antigravity có một hạn mức cho Gemini và một cho Claude và GPT. Mỗi gói có tuần riêng nên iDev không bao giờ cộng phần trăm của chúng với nhau.
 
 ![Trang Cost: giới hạn tuần, mức dùng từng ngày và chỗ giảm được](images/shot-cost.webp)
 

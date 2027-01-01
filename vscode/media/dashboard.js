@@ -64,7 +64,7 @@ function spendPanel(quota) {
   const bars = topProjs.map(p => el('div', 'spend-row',
     el('div', 'spend-name', el('b', '', p.name), el('span', 'soft', ` · ${p.host}`)),
     meter(Math.max(2, Math.round(p.tokens / maxTok * 100)), ''),
-    el('span', 'num soft', p.plan > 0.1 ? `${pctTxt(p.plan)} · ${many(p.tokens)}` : many(p.tokens))))
+    el('span', 'num soft', [...Object.entries(quota.plans || {}).filter(([how]) => p[how] >= 0.1).map(([how, x]) => `${x.name} ${pctTxt(p[how])}`), many(p.tokens)].join(' · '))))
 
   return el('section', 'panel',
     el('h2', '', tr('AI Usage This Week'), button(tr('Full Report'), 'small', () => post('cost'))),
@@ -86,9 +86,8 @@ function needsPanel(items) {
 
 function render(D) {
   const hosts = D.hosts || [], up = hosts.filter(h => h.ok)
-  const limits = D.quota?.limits || [], agy = D.agyQuota?.agy || []
-  const cWeek = limits.find(l => l.kind === 'weekly' && !l.scope) || limits[0]
-  const gWeek = agy.find(x => /gemini/i.test(x.pool) && x.kind === 'weekly') || agy[0]
+  // Một danh sách cho mọi hãng, cùng cách hiện: đã dùng bao nhiêu, khi nào đặt lại
+  const limits = D.quota?.limits || [], used = l => Date.now() / 1000 >= l.resets ? 0 : l.pct
   const running = (D.tasks || []).filter(t => t.state === 'running').length + (D.chatsRunning || 0)
   const planned = (D.projects || []).filter(p => p.plan?.total > 0)
   const ticked = planned.reduce((s, p) => s + p.plan.done, 0)
@@ -96,44 +95,19 @@ function render(D) {
   const needs = D.needsYou || []
 
   const quotaGroups = []
-  if (limits.length) {
-    const sorted = [...limits].sort((a, b) => {
-      const rank = x => x.kind === 'weekly' ? (x.scope ? 1 : 0) : 2
-      return rank(a) - rank(b)
-    })
-    const tier = sorted.find(l => l.tier)?.tier || 'Claude'
-    quotaGroups.push(el('div', 'quota-group claude',
-      el('div', 'quota-head', el('b', '', 'Claude Code'), el('span', 'pill', tier)),
-      ...sorted.map(l => {
-        const expired = Date.now() / 1000 >= l.resets
-        const used = expired ? 0 : l.pct
-        const name = l.kind === 'weekly' ? (l.scope ? tr('Weekly ({0})', l.scope) : tr('Weekly')) : tr('5-hour')
-        return el('div', 'meter-row',
-          el('span', '', name),
-          meter(used),
-          el('b', 'num', pctTxt(used)),
-          el('span', 'sub', `${expired ? tr('window already reset') : tr('resets in {0}', left(l.resets))}${!expired && l.pace ? tr(' · pace {0}', pctTxt(l.pace)) : ''}`))
-      })))
-  }
-  if (agy.length) {
-    const pools = new Map()
-    for (const a of agy) {
-      if (!pools.has(a.pool)) pools.set(a.pool, [])
-      pools.get(a.pool).push(a)
-    }
-    const poolBlocks = [...pools].map(([poolName, items]) => {
-      const sorted = [...items].sort((a, b) => (a.kind === 'weekly' ? 0 : 1) - (b.kind === 'weekly' ? 0 : 1))
-      return el('div', 'quota-pool',
-        el('div', 'quota-pool-name', poolName.replace(/\s+models$/i, '')),
-        ...sorted.map(a => el('div', 'meter-row',
-          el('span', '', a.kind === 'weekly' ? tr('Weekly') : tr('5-hour')),
-          meter(a.used),
-          el('b', 'num', tr('{0} left', pctTxt(a.remaining))),
-          el('span', 'sub', a.resets ? tr('resets in {0}', left(a.resets)) : a.resets_text || ''))))
-    })
-    quotaGroups.push(el('div', 'quota-group agy',
-      el('div', 'quota-head', el('b', '', 'Antigravity'), D.quota?.google ? el('span', 'pill', D.quota.google) : ''),
-      ...poolBlocks))
+  for (const agent of new Set(limits.map(l => l.agent))) {
+    const mine = limits.filter(l => l.agent === agent), tier = mine.find(l => l.tier)?.tier
+    quotaGroups.push(el('div', `quota-group ${{ 'Claude Code': 'claude', Antigravity: 'agy', Codex: 'codex' }[agent] || ''}`,
+      el('div', 'quota-head', el('b', '', agent), tier ? el('span', 'pill', tier) : ''),
+      ...[...new Set(mine.map(l => l.pool))].map(pool => el('div', 'quota-pool', pool ? el('div', 'quota-pool-name', pool) : '',
+        ...mine.filter(l => l.pool === pool).map(l => {
+          const expired = Date.now() / 1000 >= l.resets
+          return el('div', 'meter-row',
+            el('span', '', l.kind === 'weekly' ? (l.scope ? tr('Weekly ({0})', l.scope) : tr('Weekly')) : tr('5-hour')),
+            meter(used(l)),
+            el('b', 'num', pctTxt(used(l))),
+            el('span', 'sub', `${expired ? tr('window already reset') : l.idle ? tr('starts with the next use') : tr('resets in {0}', left(l.resets))}${!expired && l.pace ? tr(' · pace {0}', pctTxt(l.pace)) : ''}`))
+        })))))
   }
   if (!quotaGroups.length) quotaGroups.push(el('p', 'soft', D.quotaBusy ? tr('Loading quota readings…') : tr('No quota data yet. Click Refresh.')))
 
@@ -175,8 +149,7 @@ function render(D) {
         button(tr('Refresh'), 'main', () => post('refresh')))),
     el('section', 'kpis',
       el('div', `kpi ${up.length === hosts.length && hosts.length ? 'ok' : 'warn'}`, el('b', '', `${up.length}/${hosts.length}`), el('span', '', tr('Hosts online'))),
-      el('div', `kpi ${cWeek && Date.now() / 1000 < cWeek.resets && cWeek.pct >= 85 ? 'bad' : ''}`, el('b', '', cWeek ? (Date.now() / 1000 >= cWeek.resets ? '0%' : pctTxt(cWeek.pct)) : '—'), el('span', '', tr('Claude weekly used'))),
-      el('div', `kpi ${gWeek && gWeek.remaining <= 15 ? 'bad' : ''}`, el('b', '', gWeek ? pctTxt(gWeek.remaining) : '—'), el('span', '', tr('Gemini weekly left'))),
+      ...limits.filter(l => l.kind === 'weekly' && !l.scope).map(l => el('div', `kpi ${used(l) >= 85 ? 'bad' : ''}`, el('b', '', pctTxt(used(l))), el('span', '', tr('{0} weekly used', D.quota.plans?.[l.pay]?.name || 'Claude')))),
       el('div', `kpi ${needs.length ? 'warn' : 'ok'}`, el('b', '', String(needs.length)), el('span', '', tr('Needs your decision'))),
       el('div', 'kpi', el('b', '', String(running)), el('span', '', tr('Active agents'))),
       el('div', 'kpi ok', el('b', '', totalItems ? `${Math.round(ticked / totalItems * 100)}%` : '—'), el('span', '', totalItems ? tr('{0}/{1} plan items', ticked, totalItems) : tr('No plans yet')))),
