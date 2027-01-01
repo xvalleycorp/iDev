@@ -843,9 +843,11 @@ const DO = {
   drop: async n => { await idev(at('drop', n.data, n.data.id)); await refresh() },
 }
 
+// Mỗi trình soạn thảo có tiện ích SSH riêng (Microsoft, Antigravity, Cursor…), nên hỏi việc nó làm được chứ không hỏi tên.
+const opensSsh = () => vscode.extensions.all.some(e => e.packageJSON.activationEvents?.includes('onResolveRemoteAuthority:ssh-remote'))
 function go(p, fresh) {
   const self = hosts.find(h => h.name === p.host)?.self
-  if (!self && !vscode.extensions.getExtension('ms-vscode-remote.remote-ssh') && !vscode.env.remoteName) throw new Error(tr('Install the Remote - SSH extension first.'))
+  if (!self && !opensSsh() && !vscode.env.remoteName) throw new Error(tr('Install the Remote - SSH extension first.'))
   const distro = (conf().get('wslDistro') || '').trim()
   const uri = self
     ? (IS_WIN && p.path.startsWith('/') && distro ? vscode.Uri.from({ scheme: 'vscode-remote', authority: `wsl+${distro}`, path: p.path }) : vscode.Uri.file(p.path))
