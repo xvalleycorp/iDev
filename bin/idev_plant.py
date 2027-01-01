@@ -1,5 +1,6 @@
 """Kiểm chính lệnh kiểm: cài từng lỗi nhỏ vào mã mà một mục đang dựa vào, xem lệnh kiểm có thấy không.
 Ở đây chỉ chọn chỗ và đọc kết quả; chạy trong bản nháp và sandbox là việc của idev-agent."""
+from __future__ import annotations
 import ast
 import random
 import re

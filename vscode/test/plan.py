@@ -403,5 +403,7 @@ a.verify = quick; idev("plan", "prove", F + "#L1"); a.verify = real; pl = item("
 check("no two versions of a file share a second, or Python would run the old one", pl["caught"] == pl["tried"] > 0 and len(stamps) == 3 + pl["tried"] and len(set(stamps[1:])) == 2 + pl["tried"], (stamps, pl))
 a.verify = shaky; c = idev("plan", "prove", F + "#L1"); a.verify = real
 check("a check that also fails on good code proves nothing about flaws", "also failed on code without a flaw" in c[1] and item("L1")["planted"]["tried"] == 0 and item("L1")["planted"]["note"], (c, item("L1")["planted"]))
+late = [f.name for f in [Path(at), *Path(at).parent.glob("idev_*.py")] if "\nfrom __future__ import annotations\n" not in f.read_text()]
+check("every part also starts on Python 3.9, which macOS comes with", not late, late)
 shutil.rmtree(home, ignore_errors=True)
 print("all good" if not bad else "FAILED"); sys.exit(bool(bad))
