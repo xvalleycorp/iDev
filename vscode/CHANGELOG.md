@@ -2,7 +2,7 @@
 
 All notable changes to the **iDev** VS Code extension are documented in this file.
 
-## [Unreleased]
+## [0.12.0] - 2027-01-01
 
 ### Added
 - **Long Claude Code sessions are kept small.** Claude reads the whole session again at every step, so iDev now has it summed up shortly before 200k tokens, even in the middle of a turn. Until now Claude Code waited for about 400k with its 1M models. Click the context ring to choose another size, from 150k to 1M, for the host or for one session. The ring counts against that size. Hosts need `idev deploy` once.
