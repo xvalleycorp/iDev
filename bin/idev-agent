@@ -2590,7 +2590,7 @@ def book_group(f: Path, what: str, host: str, *a: str):
 
 
 def book_edit(f: Path, what: str, name: str, arg: str = "", path: str = ""):
-    """add TÊN MÁY ĐƯỜNG_DẪN | drop TÊN | rename TÊN TÊN_MỚI | away TÊN MÁY ĐƯỜNG_DẪN (cho mượn) | home TÊN | cleaned TÊN. Mỗi lần sửa tăng số bản; máy nào lệch thì bản có số lớn hơn thắng."""
+    """add TÊN MÁY ĐƯỜNG_DẪN | drop TÊN | rename TÊN TÊN_MỚI | away TÊN MÁY ĐƯỜNG_DẪN (cho mượn) | move TÊN MÁY ĐƯỜNG_DẪN (chuyển hẳn) | home TÊN | cleaned TÊN. Mỗi lần sửa tăng số bản; máy nào lệch thì bản có số lớn hơn thắng."""
     text = f.read_text() if f.exists() else ""
     rows = {}
     lines = [l for l in text.splitlines() if not l.startswith("# rev: ")]
@@ -2603,11 +2603,11 @@ def book_edit(f: Path, what: str, name: str, arg: str = "", path: str = ""):
             if m := GROUP.match(l):
                 lines[i] = f"# group{'@' + m[1] if m[1] else ''}: {m[2]} = {' '.join(change(m[3].split()))}".rstrip()
     away = lends.away(text)
-    if name in away and what in ("drop", "rename", "away"):
+    if name in away and what in ("drop", "rename", "away", "move"):
         die(f"{name} is working on {rows[name][1]} for now. Bring it back first: idev back {name}")
-    if what in ("drop", "rename") and re.search(rf"^# clean: {re.escape(name)} ", text, re.M):
-        die(f"{name} is home, but the other host is not cleaned up yet. Finish that first: idev back {name}")
-    if what == "add" and (arg, path) in away.values():
+    if what in ("drop", "rename", "move") and re.search(rf"^# clean: {re.escape(name)} ", text, re.M):
+        die(f"{name} is complete, but the host it left is not cleaned up yet. Finish that first: idev back {name}")
+    if what in ("add", "move") and (arg, path) in away.values():
         die("that folder belongs to a project that is working on another host for now")
     fresh = {"add": name, "rename": arg}.get(what)
     if fresh is not None:
@@ -2615,10 +2615,11 @@ def book_edit(f: Path, what: str, name: str, arg: str = "", path: str = ""):
             die("a project name may only use letters without accents, digits, . _ -")
         if fresh in rows:
             die(f"a project named {fresh} already exists")
-    if what == "add":
+    if what in ("add", "move"):
         same = [n for n, (_, h, p) in rows.items() if (h, p) == (arg, path)]
         if same:
             die(f"that folder is already attached as {same[0]}")
+    if what == "add":
         lines.insert(next((i for i, l in enumerate(lines) if GROUP.match(l)), len(lines)), f"{name:<13} {arg}  {path}")
     elif name not in rows:
         die(f"{name} is not attached")
@@ -2629,6 +2630,10 @@ def book_edit(f: Path, what: str, name: str, arg: str = "", path: str = ""):
         i, h, p = rows[name]
         lines[i] = f"{arg:<13} {h}  {p}"
         groups(lambda g: [arg if p == name else p for p in g])
+    elif what == "move":  # nhóm là của máy cũ nên ở lại; máy cũ còn phải dọn
+        i, h, p = rows[name]
+        groups(lambda g: [x for x in g if x != name])
+        lines[i:i + 1] = [f"# clean: {name} {h}", f"{name:<13} {arg}  {path}"]
     elif what == "away":
         i, h, p = rows[name]
         lines[i:i + 1] = [f"# away: {name} {h} {p}", f"{name:<13} {arg}  {path}"]

@@ -452,6 +452,18 @@ Is a project's host overloaded, and another one idle? Right-click the project, c
 
 A running task or session has to finish or be stopped first. On the command line: `idev lend my-app m5` and `idev back my-app`.
 
+### Move a project to another host for good
+
+Right-click the project, choose **Move to Another Host…** and pick one. It then lives in that host's projects folder, with its files, Git history, sessions, tasks and evidence, also files outside Git such as `.env`. iDev compares everything by checksum before the project changes hosts, and only then puts the old folder and its sessions in the Trash of the old host. If something fails before that, everything stays where it was.
+
+- **Close editor windows on the project first**, and let running tasks and sessions finish.
+- **Still in use?** iDev names the programs that work in the folder, and the services that computer starts from it. Stop them first. **Move Anyway** (`--force`) does not stop them, but the folder they work in is gone.
+- **Other Git worktrees** of the project have to go first: commit what is in them, then `git worktree remove`. Their branches go along. Worktrees of iDev tasks move by themselves.
+- **Install packages again** on the new host (`node_modules`, `.venv`, `.build` and the like). Its group stays with the old host.
+- **The old host could not be cleaned up?** The project has moved all the same. Click the warning in the sidebar, or run `idev back my-app`, to finish.
+
+On the command line: `idev move my-app m5`, or `idev move my-app m5 /Users/me/code/my-app` for another folder. The folder that iDev itself runs from cannot be moved.
+
 ## Command line
 
 `idev help` lists everything. Put `-H HOST` right after the command name to choose a host.
@@ -468,6 +480,7 @@ A running task or session has to finish or be stopped first. On the command line
 | `idev push -H build-server ~/code/my-app` | Copy a project to a host, compare checksums, keep the original |
 | `idev lend my-app m5` | Let a project work on another host for a while. It still belongs to its own |
 | `idev back my-app` | Bring it home and delete the copy there. `--keep` only saves files and Git history at home, `--force` lets the other host win where both changed, `--abandon` goes on without a lost host |
+| `idev move my-app m5` | Move a project to another host for good. The old folder goes to the Trash there. A folder as third word puts it elsewhere, `--force` moves it while something still uses it |
 | `idev project new my-app` | Also `clone`, `attach`, `detach`, `rename`, `info`, `remove`, `group` |
 | `idev ask my-app agy "…"` | Ask an agent. It can only read |
 | `idev task`, `show`, `diff`, `review`, `reply`, `check`, `merge`, `drop` | Background tasks |

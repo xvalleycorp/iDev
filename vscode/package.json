@@ -354,6 +354,11 @@
         "category": "iDev"
       },
       {
+        "command": "idev.moveProject",
+        "title": "%cmd.moveProject%",
+        "category": "iDev"
+      },
+      {
         "command": "idev.lend",
         "title": "%cmd.lend%",
         "icon": "$(remote)",
@@ -813,6 +818,11 @@
           "group": "2@8"
         },
         {
+          "command": "idev.moveProject",
+          "when": "viewItem == 'project attached'",
+          "group": "2@9"
+        },
+        {
           "command": "idev.bringBack",
           "when": "viewItem == 'project lent'",
           "group": "inline@0"
@@ -1051,6 +1061,10 @@
         },
         {
           "command": "idev.detach",
+          "when": "false"
+        },
+        {
+          "command": "idev.moveProject",
           "when": "false"
         },
         {

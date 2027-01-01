@@ -88,7 +88,7 @@ idev check my-app $id           # bring in the project's newest commits and run 
 
 ### Only when the owner asks
 
-`idev merge` (above all `--force`), `idev drill`, `idev risk` with text, `idev plan … sweep`, `built` and other decisions on plan items, `idev audit accept`, `idev models` or `idev extras` with a change, `git push`, opening a pull request, publishing, `idev push`, `idev lend`, `idev back`, `idev project remove` or `detach`, deleting an unmerged branch or any copy of the code, changing a host's settings.
+`idev merge` (above all `--force`), `idev drill`, `idev risk` with text, `idev plan … sweep`, `built` and other decisions on plan items, `idev audit accept`, `idev models` or `idev extras` with a change, `git push`, opening a pull request, publishing, `idev push`, `idev move`, `idev lend`, `idev back`, `idev project remove` or `detach`, deleting an unmerged branch or any copy of the code, changing a host's settings.
 
 ## When stuck
 

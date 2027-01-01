@@ -1548,8 +1548,6 @@
 "{0} item has a check that passes without trying what must hold, says the AI that read it|{0} items have a check that passes without trying what must hold, says the AI that read it":"讀過的 AI 說，{0} 個項目的檢查沒有試過必須成立的條件就通過了",
 "{0} item was said to have every case tried, yet the check did not notice a planted flaw|{0} items were said to have every case tried, yet the check did not notice a planted flaw":"{0} 個項目據稱試過所有情況，但檢查沒有發現預埋的缺陷",
 "{0} still holds a copy of {1}":"{0} 上仍留有 {1} 的副本",
-"click to delete it":"按一下即可刪除",
-"{0} is home and complete. Its temporary copy on {1} could not be deleted yet.":"{0} 已完整回到原主機，但 {1} 上的暫時副本尚未刪除。",
 "on {0}, unreachable":"在 {0} 上，無法連線",
 "on {0} for now":"暫時在 {0} 上",
 "Belongs to {0}. Agents, terminals and commands run on {1} until you bring it back.\n{2}":"屬於 {0}。在你移回之前，代理、終端機和指令都在 {1} 上執行。\n{2}",
@@ -1598,5 +1596,17 @@
 "Tokens come from the history Claude Code, Antigravity and Codex keep on each host. Nothing leaves your machines, and a session copied between hosts counts once.":"Token 來自 Claude Code、Antigravity 和 Codex 在每台主機上保存的歷史記錄。資料不會離開你的機器，在主機之間複製的工作階段只計一次。",
 "The limits are what each provider measured. A project's share is an estimate: no provider says what a token takes from a limit, so the measured use is divided by the API price of each project's tokens. Use in the providers' own apps counts toward the same limit and ends up in these shares.":"限額是各供應商測得的數值。專案的份額是估算：沒有供應商說明一個 token 佔用多少限額，因此按各專案 token 的 API 價格分攤測得的用量。在供應商自家應用程式中的使用計入同一限額，也包含在這些份額中。",
 "The idev command here is older than this extension. Run idev deploy once.":"此處的 idev 指令比本擴充功能舊。請執行一次 idev deploy。",
-"{0} weekly used":"{0}：本週已用"
+"{0} weekly used":"{0}：本週已用",
+"click to clean up":"按一下即可清理",
+"{0} is complete on {1}. What it left on {2} could not be cleaned up yet.":"{0} 在 {1} 上已完整，但 {2} 上的遺留內容尚未清理。",
+"Move {0} to Which Host?":"要將 {0} 移到哪台主機？",
+"It will live there from now on":"今後它就在那台主機上",
+"Move to {0}":"移到 {0}",
+"Moving {0} to {1}…":"正在將 {0} 移到 {1}…",
+"Move {0} to {1} for good?":"將 {0} 永久移到 {1}？",
+"It will be in {0} on {1}. Files, Git history, sessions and tasks go along, also files outside Git such as .env.":"它將位於 {1} 上的 {0}。檔案、Git 歷史、工作階段和任務都會一起移過去，包括 .env 等不在 Git 中的檔案。",
+"Once everything there is compared by checksum, the old folder on {0} goes to the Trash.":"那裡的所有內容經校驗碼比對後，{0} 上的舊資料夾會移到垃圾桶。",
+"Move Anyway":"仍要移動",
+"{0} is still in use on {1}":"{0} 在 {1} 上仍在使用",
+"Nothing was moved yet. Stop these first. If you move anyway, they are not stopped, but the folder they work in is gone.":"尚未移動任何內容。請先停止這些程式。如果仍要移動，它們不會被停止，但所用的資料夾將不復存在。"
 }

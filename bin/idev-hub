@@ -960,6 +960,8 @@ class Hub:
                     pass
                 await c.close()
                 c.save(True)
+        elif act == "fade":  # dự án đi hẳn máy khác, hoặc chuyển tới không thành: màu của nó ở đây thôi dùng
+            self.color(list(lends.colors(Path(root))), "")
         elif act in ("forget", "load"):  # tệp của chúng vừa được thay, hoặc sắp bị xoá
             for c in mine:
                 del self.chats[c.r["id"]]

@@ -2,6 +2,11 @@
 
 All notable changes to the **iDev** VS Code extension are documented in this file.
 
+## [Unreleased]
+
+### Added
+- **Move a project to another host for good.** Right-click it and choose **Move to Another Host…**. Files, Git history, sessions, tasks and evidence go along, also files outside Git such as `.env`. Once everything is compared by checksum, the old folder goes to the Trash of the old host. iDev refuses while something still works in the folder, and names it. Also `idev move PROJECT HOST`. Hosts need `idev deploy` once.
+
 ## [0.14.1] - 2027-01-01
 
 ### Fixed

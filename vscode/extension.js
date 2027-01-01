@@ -77,7 +77,7 @@ const newestBook = () => { const rev = b => +(/^# rev: (\d+)$/m.exec(b || '')?.[
 const rows = book => new Map([...book.matchAll(/^([^#\s]\S*)\s+(\S+)\s+(\S.*)$/gm)].map(m => [m[1], { host: m[2], path: m[3].trim() }]))
 // Dự án đang làm nhờ ở máy khác: dòng `# away: TÊN MÁY_NHÀ ĐƯỜNG_DẪN`. Dòng `# clean: TÊN MÁY` là đã về nhưng máy kia còn sót bản chép.
 const readLent = book => { const at = rows(book); return [...book.matchAll(/^# away: (\S+) (\S+) (.+)$/gm)].filter(m => at.has(m[1])).map(m => ({ name: m[1], home: m[2], ...at.get(m[1]) })) }
-const leftovers = () => [...newestBook().matchAll(/^# clean: (\S+) (\S+)$/gm)].map(m => ({ name: m[1], guest: m[2] }))
+const leftovers = () => [...newestBook().matchAll(/^# clean: (\S+) (\S+)$/gm)].map(m => ({ name: m[1], guest: m[2], host: newestBook().split('\n').map(l => l.split(/\s+/)).find(l => l[0] === m[1])?.[1] || '' }))
 const place = p => p.home || p.host // máy mà dự án thuộc về; p.host là máy đang thật sự chạy
 
 // Nhóm nằm trong danh bạ (dòng `# group:`), thuộc máy nhà của dự án.
@@ -142,7 +142,7 @@ function node(label, o = {}) {
 const icon = (name, color) => new vscode.ThemeIcon(name, color && new vscode.ThemeColor(color))
 const warn = () => [
   ...(problem ? [node(problem, { iconPath: icon('warning', 'list.warningForeground') })] : []),
-  ...leftovers().map(p => node(tr('{0} still holds a copy of {1}', p.guest, p.name), { id: 'left' + p.name, iconPath: icon('warning', 'list.warningForeground'), description: tr('click to delete it'), tooltip: tr('{0} is home and complete. Its temporary copy on {1} could not be deleted yet.', p.name, p.guest), command: { command: 'idev.cleanUpLent', title: '', arguments: [{ data: p }] } })),
+  ...leftovers().map(p => node(tr('{0} still holds a copy of {1}', p.guest, p.name), { id: 'left' + p.name, iconPath: icon('warning', 'list.warningForeground'), description: tr('click to clean up'), tooltip: tr('{0} is complete on {1}. What it left on {2} could not be cleaned up yet.', p.name, p.host, p.guest), command: { command: 'idev.cleanUpLent', title: '', arguments: [{ data: p }] } })),
 ]
 
 const ago = t => { const m = Math.max(0, Date.now() / 1000 - t) / 60; return m < 1 ? tr('now') : m < 60 ? `${m | 0}m` : m < 1440 ? `${m / 60 | 0}h` : `${m / 1440 | 0}d` }
@@ -568,6 +568,13 @@ async function move(p, title, args) {
 }
 async function until(f, ms = 8000) { for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 200))) if (f()) return true; return false }
 
+// Máy nào đủ sức thì đứng trước.
+async function otherHost(p, title, placeHolder) {
+  const free = h => chat.links.get(h.name)?.load?.free ?? h.info.memFree, up = hosts.filter(h => h.info.ok && h.name !== p.host).sort((a, b) => b.info.memGB * free(b) - a.info.memGB * free(a))
+  if (!up.length) return void vscode.window.showInformationMessage(tr('There is no other host to work on right now. Add one, or check that it is awake.'))
+  return (await vscode.window.showQuickPick(up.map(h => ({ label: h.name, description: h.info.chip.replace('Apple ', ''), detail: tr('{0} GB memory, {1}% free. CPU {2}% busy. {3} GB disk free.', h.info.memGB, Math.round(free(h)), Math.round(h.info.load / h.info.cores * 100), h.info.diskFreeGB) })), { title, placeHolder, ignoreFocusOut: true }))?.label
+}
+
 const DO = {
   refresh,
   newSession: async n => {
@@ -638,9 +645,7 @@ const DO = {
     return k === 'group' ? DO.renameGroup(x) : k === 'project attached' ? DO.renameProject(x) : k.startsWith('chat') ? DO.renameSession(x) : undefined
   },
   lend: async n => {
-    const p = n.data, free = h => chat.links.get(h.name)?.load?.free ?? h.info.memFree, up = hosts.filter(h => h.info.ok && h.name !== p.host).sort((a, b) => b.info.memGB * free(b) - a.info.memGB * free(a))
-    if (!up.length) return void vscode.window.showInformationMessage(tr('There is no other host to work on right now. Add one, or check that it is awake.'))
-    const to = (await vscode.window.showQuickPick(up.map(h => ({ label: h.name, description: h.info.chip.replace('Apple ', ''), detail: tr('{0} GB memory, {1}% free. CPU {2}% busy. {3} GB disk free.', h.info.memGB, Math.round(free(h)), Math.round(h.info.load / h.info.cores * 100), h.info.diskFreeGB) })), { title: tr('Work on {0} Where, for a While?', p.name), placeHolder: tr('It still belongs to {0}', p.host), ignoreFocusOut: true }))?.label; if (!to) return
+    const p = n.data, to = await otherHost(p, tr('Work on {0} Where, for a While?', p.name), tr('It still belongs to {0}', p.host)); if (!to) return
     const go = tr('Work on {0}', to)
     if (await vscode.window.showWarningMessage(tr('Let {0} work on {1} for a while?', p.name, to), { modal: true, detail: [
       tr('Files, Git history, sessions and tasks are copied to {0}, also files outside Git such as .env. From then on everything runs there.', to),
@@ -648,6 +653,21 @@ const DO = {
       tr('Packages such as node_modules are not copied. Install them again there.'), tr('Close editor windows on {0} first: what you save there would not go along.', p.name),
     ].join('\n\n') }, go) !== go) return
     await move(p, tr('Moving {0} to {1} for a while…', p.name, to), ['lend', p.name, to])
+  },
+  moveProject: async n => {
+    const p = n.data, to = await otherHost(p, tr('Move {0} to Which Host?', p.name), tr('It will live there from now on')); if (!to) return
+    const go = tr('Move to {0}', to), title = tr('Moving {0} to {1}…', p.name, to), args = ['move', p.name, to]
+    if (await vscode.window.showWarningMessage(tr('Move {0} to {1} for good?', p.name, to), { modal: true, detail: [
+      tr('It will be in {0} on {1}. Files, Git history, sessions and tasks go along, also files outside Git such as .env.', `${hosts.find(h => h.name === to).root}/${p.path.split('/').pop()}`, to),
+      tr('Once everything there is compared by checksum, the old folder on {0} goes to the Trash.', p.host),
+      tr('Packages such as node_modules are not copied. Install them again there.'), tr('Close editor windows on {0} first: what you save there would not go along.', p.name),
+    ].join('\n\n') }, go) !== go) return
+    try { await move(p, title, args) } catch (e) {
+      const busy = /still in use here:\n([^]*)/.exec(e.message); if (!busy) throw e
+      const anyway = tr('Move Anyway')
+      if (await vscode.window.showWarningMessage(tr('{0} is still in use on {1}', p.name, p.host), { modal: true, detail: [busy[1].split('\n').filter(l => /^  /.test(l)).map(l => l.trim()).join('\n'),
+        tr('Nothing was moved yet. Stop these first. If you move anyway, they are not stopped, but the folder they work in is gone.')].join('\n\n') }, anyway) === anyway) await move(p, title, [...args, '--force'])
+    }
   },
   bringBack: async n => {
     const p = n.data, home = tr('Bring Back to {0}', p.home), save = tr('Only Save Files on {0}', p.home)

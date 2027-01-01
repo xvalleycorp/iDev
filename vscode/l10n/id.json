@@ -1548,8 +1548,6 @@
 "{0} item has a check that passes without trying what must hold, says the AI that read it|{0} items have a check that passes without trying what must hold, says the AI that read it":"{0} item punya pemeriksaan yang lolos tanpa mencoba hal yang harus benar, menurut AI yang membacanya",
 "{0} item was said to have every case tried, yet the check did not notice a planted flaw|{0} items were said to have every case tried, yet the check did not notice a planted flaw":"{0} item dikatakan sudah dicoba semua kasusnya, tetapi pemeriksaannya tidak menyadari cacat yang sengaja disisipkan",
 "{0} still holds a copy of {1}":"{0} masih menyimpan salinan {1}",
-"click to delete it":"klik untuk menghapusnya",
-"{0} is home and complete. Its temporary copy on {1} could not be deleted yet.":"{0} sudah kembali dan lengkap. Salinan sementaranya di {1} belum bisa dihapus.",
 "on {0}, unreachable":"di {0}, tidak terjangkau",
 "on {0} for now":"sementara di {0}",
 "Belongs to {0}. Agents, terminals and commands run on {1} until you bring it back.\n{2}":"Milik {0}. Agent, terminal, dan perintah berjalan di {1} sampai Anda membawanya kembali.\n{2}",
@@ -1598,5 +1596,17 @@
 "Tokens come from the history Claude Code, Antigravity and Codex keep on each host. Nothing leaves your machines, and a session copied between hosts counts once.":"Token berasal dari riwayat yang disimpan Claude Code, Antigravity, dan Codex di setiap host. Tidak ada yang keluar dari mesin Anda, dan sesi yang disalin antar host dihitung sekali.",
 "The limits are what each provider measured. A project's share is an estimate: no provider says what a token takes from a limit, so the measured use is divided by the API price of each project's tokens. Use in the providers' own apps counts toward the same limit and ends up in these shares.":"Batas adalah hasil ukur setiap penyedia. Bagian sebuah proyek adalah perkiraan: tidak ada penyedia yang menyebutkan berapa batas yang dipakai satu token, jadi pemakaian terukur dibagi menurut harga API token tiap proyek. Pemakaian di aplikasi milik penyedia masuk ke batas yang sama dan ikut terhitung di sini.",
 "The idev command here is older than this extension. Run idev deploy once.":"Perintah idev di sini lebih lama daripada ekstensi ini. Jalankan idev deploy sekali.",
-"{0} weekly used":"{0}: terpakai minggu ini"
+"{0} weekly used":"{0}: terpakai minggu ini",
+"click to clean up":"klik untuk membersihkan",
+"{0} is complete on {1}. What it left on {2} could not be cleaned up yet.":"{0} sudah lengkap di {1}. Yang tertinggal di {2} belum bisa dibersihkan.",
+"Move {0} to Which Host?":"Pindahkan {0} ke Host Mana?",
+"It will live there from now on":"Mulai saat itu proyek menetap di sana",
+"Move to {0}":"Pindahkan ke {0}",
+"Moving {0} to {1}…":"Memindahkan {0} ke {1}…",
+"Move {0} to {1} for good?":"Pindahkan {0} ke {1} untuk seterusnya?",
+"It will be in {0} on {1}. Files, Git history, sessions and tasks go along, also files outside Git such as .env.":"Proyek akan berada di {0} di {1}. File, riwayat Git, sesi, dan tugas ikut, termasuk file di luar Git seperti .env.",
+"Once everything there is compared by checksum, the old folder on {0} goes to the Trash.":"Setelah semua di sana dicocokkan dengan checksum, folder lama di {0} masuk ke Tong Sampah.",
+"Move Anyway":"Tetap Pindahkan",
+"{0} is still in use on {1}":"{0} masih digunakan di {1}",
+"Nothing was moved yet. Stop these first. If you move anyway, they are not stopped, but the folder they work in is gone.":"Belum ada yang dipindahkan. Hentikan ini dahulu. Jika tetap dipindahkan, semuanya tidak dihentikan, tetapi folder tempatnya bekerja hilang."
 }

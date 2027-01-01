@@ -1548,8 +1548,6 @@
 "{0} item has a check that passes without trying what must hold, says the AI that read it|{0} items have a check that passes without trying what must hold, says the AI that read it":"读过的 AI 说，{0} 个条目的检查没有试过必须成立的条件就通过了",
 "{0} item was said to have every case tried, yet the check did not notice a planted flaw|{0} items were said to have every case tried, yet the check did not notice a planted flaw":"{0} 个条目据称试过所有情况，但检查没有发现预埋的缺陷",
 "{0} still holds a copy of {1}":"{0} 上仍留有 {1} 的副本",
-"click to delete it":"点击删除",
-"{0} is home and complete. Its temporary copy on {1} could not be deleted yet.":"{0} 已完整回到原主机，但 {1} 上的临时副本尚未删除。",
 "on {0}, unreachable":"在 {0} 上，无法连接",
 "on {0} for now":"暂时在 {0} 上",
 "Belongs to {0}. Agents, terminals and commands run on {1} until you bring it back.\n{2}":"属于 {0}。在你迁回之前，代理、终端和命令都在 {1} 上运行。\n{2}",
@@ -1598,5 +1596,17 @@
 "Tokens come from the history Claude Code, Antigravity and Codex keep on each host. Nothing leaves your machines, and a session copied between hosts counts once.":"Token 来自 Claude Code、Antigravity 和 Codex 在每台主机上保存的历史记录。数据不会离开你的机器，在主机之间复制的会话只计一次。",
 "The limits are what each provider measured. A project's share is an estimate: no provider says what a token takes from a limit, so the measured use is divided by the API price of each project's tokens. Use in the providers' own apps counts toward the same limit and ends up in these shares.":"限额是各提供商测得的数值。项目的份额是估算：没有提供商说明一个 token 占用多少限额，因此按各项目 token 的 API 价格分摊测得的用量。在提供商自家应用中的使用计入同一限额，也包含在这些份额中。",
 "The idev command here is older than this extension. Run idev deploy once.":"此处的 idev 命令比本扩展旧。请运行一次 idev deploy。",
-"{0} weekly used":"{0}：本周已用"
+"{0} weekly used":"{0}：本周已用",
+"click to clean up":"点击清理",
+"{0} is complete on {1}. What it left on {2} could not be cleaned up yet.":"{0} 在 {1} 上已完整，但 {2} 上的遗留内容尚未清理。",
+"Move {0} to Which Host?":"将 {0} 迁移到哪台主机？",
+"It will live there from now on":"今后它就在那台主机上",
+"Move to {0}":"迁移到 {0}",
+"Moving {0} to {1}…":"正在将 {0} 迁移到 {1}…",
+"Move {0} to {1} for good?":"将 {0} 永久迁移到 {1}？",
+"It will be in {0} on {1}. Files, Git history, sessions and tasks go along, also files outside Git such as .env.":"它将位于 {1} 上的 {0}。文件、Git 历史、会话和任务都会一起迁移，包括 .env 等不在 Git 中的文件。",
+"Once everything there is compared by checksum, the old folder on {0} goes to the Trash.":"那里的所有内容经校验和比对后，{0} 上的旧文件夹会移到废纸篓。",
+"Move Anyway":"仍然迁移",
+"{0} is still in use on {1}":"{0} 在 {1} 上仍在使用",
+"Nothing was moved yet. Stop these first. If you move anyway, they are not stopped, but the folder they work in is gone.":"尚未迁移任何内容。请先停止这些程序。如果仍然迁移，它们不会被停止，但所用的文件夹将不复存在。"
 }

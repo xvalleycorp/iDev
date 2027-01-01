@@ -1548,8 +1548,6 @@
 "{0} item has a check that passes without trying what must hold, says the AI that read it|{0} items have a check that passes without trying what must hold, says the AI that read it":"{0}件の項目のチェックは、満たすべきことを試さずに通っていると、読んだAIが述べています",
 "{0} item was said to have every case tried, yet the check did not notice a planted flaw|{0} items were said to have every case tried, yet the check did not notice a planted flaw":"{0}件の項目はすべての場合を試したとされていますが、チェックは仕込んだ欠陥に気づきませんでした",
 "{0} still holds a copy of {1}":"{0}に{1}のコピーがまだ残っています",
-"click to delete it":"クリックして削除",
-"{0} is home and complete. Its temporary copy on {1} could not be deleted yet.":"{0}は元のホストに完全に戻りました。{1}の一時コピーはまだ削除できていません。",
 "on {0}, unreachable":"{0}（接続できません）",
 "on {0} for now":"一時的に{0}で作業中",
 "Belongs to {0}. Agents, terminals and commands run on {1} until you bring it back.\n{2}":"{0}のプロジェクトです。元に戻すまで、エージェント、ターミナル、コマンドは{1}で動きます。\n{2}",
@@ -1598,5 +1596,17 @@
 "Tokens come from the history Claude Code, Antigravity and Codex keep on each host. Nothing leaves your machines, and a session copied between hosts counts once.":"トークンは、Claude Code、Antigravity、Codex が各ホストに保存している履歴から数えています。データがマシンの外に出ることはなく、ホスト間でコピーしたセッションは 1 回だけ数えます。",
 "The limits are what each provider measured. A project's share is an estimate: no provider says what a token takes from a limit, so the measured use is divided by the API price of each project's tokens. Use in the providers' own apps counts toward the same limit and ends up in these shares.":"上限は各提供元が測定した値です。プロジェクトの割合は推定です。1 トークンが上限をどれだけ使うかを公開している提供元はないため、測定された使用量を各プロジェクトのトークンの API 価格で按分しています。提供元のアプリでの使用も同じ上限に数えられ、この割合に含まれます。",
 "The idev command here is older than this extension. Run idev deploy once.":"ここの idev コマンドはこの拡張機能より古いものです。idev deploy を一度実行してください。",
-"{0} weekly used":"{0}: 今週の使用量"
+"{0} weekly used":"{0}: 今週の使用量",
+"click to clean up":"クリックして片付ける",
+"{0} is complete on {1}. What it left on {2} could not be cleaned up yet.":"{0}は{1}にすべて揃っています。{2}に残ったものはまだ片付けられていません。",
+"Move {0} to Which Host?":"{0}をどのホストへ移しますか？",
+"It will live there from now on":"今後はそのホストに置かれます",
+"Move to {0}":"{0}へ移す",
+"Moving {0} to {1}…":"{0}を{1}へ移しています…",
+"Move {0} to {1} for good?":"{0}を{1}へ完全に移しますか？",
+"It will be in {0} on {1}. Files, Git history, sessions and tasks go along, also files outside Git such as .env.":"移動先は{1}の{0}です。ファイル、Git履歴、セッション、タスクも移ります。.envなどGit管理外のファイルも含みます。",
+"Once everything there is compared by checksum, the old folder on {0} goes to the Trash.":"移動先のすべてをチェックサムで照合した後、{0}の元のフォルダーはゴミ箱に入ります。",
+"Move Anyway":"それでも移す",
+"{0} is still in use on {1}":"{0}は{1}でまだ使用中です",
+"Nothing was moved yet. Stop these first. If you move anyway, they are not stopped, but the folder they work in is gone.":"まだ何も移していません。先にこれらを停止してください。このまま移すと、停止はされませんが、作業中のフォルダーがなくなります。"
 }

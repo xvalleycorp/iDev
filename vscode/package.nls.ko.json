@@ -46,6 +46,7 @@
   "cmd.addProject": "프로젝트 추가",
   "cmd.attach": "iDev에 추가",
   "cmd.detach": "iDev에서 빼기(파일 유지)",
+  "cmd.moveProject": "다른 호스트로 옮기기…",
   "cmd.lend": "잠시 다른 호스트에서 작업…",
   "cmd.bringBack": "다른 호스트에서 다시 가져오기",
   "cmd.cleanUpLent": "임시 사본 삭제",

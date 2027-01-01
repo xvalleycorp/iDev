@@ -46,6 +46,7 @@
   "cmd.addProject": "เพิ่มโปรเจกต์",
   "cmd.attach": "เพิ่มเข้า iDev",
   "cmd.detach": "ถอดออกจาก iDev (เก็บไฟล์ไว้)",
+  "cmd.moveProject": "ย้ายไปโฮสต์อื่น…",
   "cmd.lend": "ทำงานบนโฮสต์อื่นชั่วคราว…",
   "cmd.bringBack": "นำกลับจากโฮสต์อื่น",
   "cmd.cleanUpLent": "ลบสำเนาชั่วคราว",

@@ -30,6 +30,7 @@ idev app   PROJECT PATH.app [-- BUILD_COMMAND]   build on its host, run the app 
 idev lend  PROJECT HOST               work on another host for a while: files, sessions and tasks go along, the project still belongs to its host
 idev back  PROJECT                    bring everything home and delete it from the other host; --keep: save the files at home, go on there
                                       --force: the other host wins where both changed; --abandon: give up what is there (host lost)
+idev move  PROJECT HOST [FOLDER]      let it live on another host from now on: everything goes along, the old folder goes to the Trash there
 idev project                          new, clone, attach, detach, rename, remove a project
 idev usage                            what uses memory, swap, CPU and disk on each host
 idev cost   [PROJECT] [week|DAYS]     how much of the plan, or of the API budget, AI has used, with tokens, and where to use less
@@ -252,7 +253,7 @@ in_project() { # caffeinate giữ máy Mac thức khi lệnh đang chạy; Linux
 
 lending() { # bin/idev_lend.py lo các bước; nó gọi lại `idev _on` để chạy phần việc trên từng máy
   [ -z "${IDEV_IN_TASK:-}" ] || die "a running task may not move projects"
-  [ -z "$HOST" ] || die "no -H here: idev lend PROJECT HOST, idev back PROJECT"
+  [ -z "$HOST" ] || die "no -H here: idev lend PROJECT HOST, idev move PROJECT HOST, idev back PROJECT"
   IDEV_SELF=$HERE/bin/idev IDEV_BOOK=$BOOK IDEV_CONF=$CONF exec python3 "$HERE/bin/idev_lend.py" "$@"
 }
 
@@ -365,7 +366,7 @@ project() {
     rename) [ -n "$b" ] || project_usage; book _book "$BOOK" rename "$a" "$b" ;;
     remove)
       valid "$a"; h=${HOST:-$(locate "$a")}; path=$(dir_of "$h" "$a")
-      ! grep -qE "^# (away|clean): $a " "$BOOK" 2>/dev/null || die "$a is lent to another host, or that host is not cleaned up yet. First: idev back $a"
+      ! grep -qE "^# (away|clean): $a " "$BOOK" 2>/dev/null || die "$a is lent to another host, or a host is not cleaned up yet. First: idev back $a"
       [ "$b" = --yes ] || die "this moves $h:$path to the Trash. Look at 'idev project info $a' first, then add --yes"
       ask_hub "$h" do trash path "$path" >/dev/null
       [ "$(booked "$a" 2)" != "$h" ] || book _book "$BOOK" drop "$a"
@@ -477,6 +478,7 @@ case "$CMD" in
   audit) audit_of "$@" ;;
   project) project "$@" ;;
   lend) [ $# -eq 2 ] || die "usage: idev lend PROJECT HOST"; valid "$1"; known "$2"; lending lend "$@" ;;
+  move) [ $# -ge 2 ] || die "usage: idev move PROJECT HOST [FOLDER] [--force]"; valid "$1"; known "$2"; IDEV_ROOT=$(root "$2"); export IDEV_ROOT; lending move "$@" ;;
   back) [ $# -ge 1 ] || die "usage: idev back PROJECT [--keep] [--force] [--abandon]"; valid "$1"; lending back "$@" ;;
   _on) on "$1" "$2" -T -o BatchMode=yes -o ConnectTimeout=8 ;;
   _book-pull) book_pull ;;

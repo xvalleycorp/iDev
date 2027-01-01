@@ -1548,8 +1548,6 @@
 "{0} item has a check that passes without trying what must hold, says the AI that read it|{0} items have a check that passes without trying what must hold, says the AI that read it":"{0} Punkt hat laut der KI, die sie gelesen hat, eine Prüfung, die besteht, ohne das auszuprobieren, was gelten muss|{0} Punkte haben laut der KI, die sie gelesen hat, eine Prüfung, die besteht, ohne das auszuprobieren, was gelten muss",
 "{0} item was said to have every case tried, yet the check did not notice a planted flaw|{0} items were said to have every case tried, yet the check did not notice a planted flaw":"Bei {0} Punkt sollen alle Fälle ausprobiert sein, doch die Prüfung hat einen absichtlich eingebauten Fehler nicht bemerkt|Bei {0} Punkten sollen alle Fälle ausprobiert sein, doch die Prüfung hat einen absichtlich eingebauten Fehler nicht bemerkt",
 "{0} still holds a copy of {1}":"{0} hat noch eine Kopie von {1}",
-"click to delete it":"zum Löschen klicken",
-"{0} is home and complete. Its temporary copy on {1} could not be deleted yet.":"{0} ist vollständig zurück. Die vorübergehende Kopie auf {1} konnte noch nicht gelöscht werden.",
 "on {0}, unreachable":"auf {0}, nicht erreichbar",
 "on {0} for now":"vorübergehend auf {0}",
 "Belongs to {0}. Agents, terminals and commands run on {1} until you bring it back.\n{2}":"Gehört zu {0}. Agents, Terminals und Befehle laufen auf {1}, bis du es zurückholst.\n{2}",
@@ -1598,5 +1596,17 @@
 "Tokens come from the history Claude Code, Antigravity and Codex keep on each host. Nothing leaves your machines, and a session copied between hosts counts once.":"Die Token stammen aus dem Verlauf, den Claude Code, Antigravity und Codex auf jedem Host speichern. Nichts verlässt Ihre Rechner, und eine zwischen Hosts kopierte Sitzung zählt einmal.",
 "The limits are what each provider measured. A project's share is an estimate: no provider says what a token takes from a limit, so the measured use is divided by the API price of each project's tokens. Use in the providers' own apps counts toward the same limit and ends up in these shares.":"Die Limits sind die Messwerte der einzelnen Anbieter. Der Anteil eines Projekts ist eine Schätzung: Kein Anbieter sagt, wie viel ein Token von einem Limit verbraucht, daher wird der gemessene Verbrauch nach dem API-Preis der Token jedes Projekts aufgeteilt. Die Nutzung in den eigenen Apps der Anbieter zählt zum selben Limit und steckt in diesen Anteilen.",
 "The idev command here is older than this extension. Run idev deploy once.":"Der idev-Befehl hier ist älter als diese Erweiterung. Führen Sie einmal idev deploy aus.",
-"{0} weekly used":"{0}: diese Woche verbraucht"
+"{0} weekly used":"{0}: diese Woche verbraucht",
+"click to clean up":"zum Aufräumen klicken",
+"{0} is complete on {1}. What it left on {2} could not be cleaned up yet.":"{0} ist auf {1} vollständig. Was auf {2} zurückblieb, konnte noch nicht aufgeräumt werden.",
+"Move {0} to Which Host?":"Auf welchen Host soll {0} umziehen?",
+"It will live there from now on":"Es bleibt ab dann dort",
+"Move to {0}":"Nach {0} umziehen",
+"Moving {0} to {1}…":"{0} zieht nach {1} um…",
+"Move {0} to {1} for good?":"{0} dauerhaft nach {1} umziehen?",
+"It will be in {0} on {1}. Files, Git history, sessions and tasks go along, also files outside Git such as .env.":"Es liegt dann in {0} auf {1}. Dateien, Git-Verlauf, Sitzungen und Aufgaben kommen mit, auch Dateien außerhalb von Git wie .env.",
+"Once everything there is compared by checksum, the old folder on {0} goes to the Trash.":"Sobald dort alles per Prüfsumme verglichen ist, kommt der alte Ordner auf {0} in den Papierkorb.",
+"Move Anyway":"Trotzdem umziehen",
+"{0} is still in use on {1}":"{0} wird auf {1} noch benutzt",
+"Nothing was moved yet. Stop these first. If you move anyway, they are not stopped, but the folder they work in is gone.":"Es wurde noch nichts verschoben. Beende dies zuerst. Wenn du trotzdem umziehst, läuft es weiter, aber der Ordner, in dem es arbeitet, ist weg."
 }

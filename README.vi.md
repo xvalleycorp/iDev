@@ -284,11 +284,21 @@ Trên máy chứa dự án, `idev sh my-app` rồi `claude remote-control --spaw
 
 ## Chuyển dự án sang máy khác
 
+Bấm chuột phải vào dự án, chọn **Chuyển hẳn sang máy khác…**, hoặc:
+
+```sh
+idev move my-app m5
+```
+
+Tệp, lịch sử Git, session, task và bằng chứng đi theo, kể cả `.env`. iDev đối chiếu checksum xong mới đổi máy cho dự án, rồi mới đưa thư mục cũ vào Thùng rác. Còn chương trình đang đứng trong thư mục, hay còn git worktree khác, thì iDev nêu tên và chưa chuyển gì.
+
+Chỉ muốn chép lên một máy và giữ bản gốc:
+
 ```sh
 idev push -H TÊN_MÁY ~/đường/dẫn/dự-án
 ```
 
-Lệnh bỏ qua `.venv`, `node_modules`, `.build`, đối chiếu checksum và không xoá bản gốc. Chỉ xoá bản cũ sau khi đã build và test được ở máy mới. Repo có git worktree thì chuyển cả cụm lên cùng một máy; đường dẫn đổi thì chạy `git worktree repair` ở đó.
+Lệnh bỏ qua `.venv`, `node_modules`, `.build`, đối chiếu checksum và không xoá bản gốc.
 
 ## Tạm làm ở máy khác
 

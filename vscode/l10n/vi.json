@@ -1548,8 +1548,6 @@
 "{0} item has a check that passes without trying what must hold, says the AI that read it|{0} items have a check that passes without trying what must hold, says the AI that read it":"{0} mục có lệnh kiểm đạt mà không hề thử điều phải đúng, theo AI đã đọc",
 "{0} item was said to have every case tried, yet the check did not notice a planted flaw|{0} items were said to have every case tried, yet the check did not notice a planted flaw":"{0} mục được AI cho là đã thử hết, nhưng lệnh kiểm lại không phát hiện một lỗi cài thử",
 "{0} still holds a copy of {1}":"{0} vẫn còn giữ một bản chép của {1}",
-"click to delete it":"bấm để xoá",
-"{0} is home and complete. Its temporary copy on {1} could not be deleted yet.":"{0} đã về nhà đầy đủ. Bản chép tạm trên {1} chưa xoá được.",
 "on {0}, unreachable":"ở {0}, không kết nối được",
 "on {0} for now":"đang tạm ở {0}",
 "Belongs to {0}. Agents, terminals and commands run on {1} until you bring it back.\n{2}":"Thuộc về {0}. Agent, terminal và lệnh chạy trên {1} cho tới khi bạn đưa về.\n{2}",
@@ -1598,5 +1596,17 @@
 "Tokens come from the history Claude Code, Antigravity and Codex keep on each host. Nothing leaves your machines, and a session copied between hosts counts once.":"Token lấy từ lịch sử mà Claude Code, Antigravity và Codex lưu trên từng máy. Không có gì rời khỏi máy của bạn, và phiên được chép giữa các máy chỉ tính một lần.",
 "The limits are what each provider measured. A project's share is an estimate: no provider says what a token takes from a limit, so the measured use is divided by the API price of each project's tokens. Use in the providers' own apps counts toward the same limit and ends up in these shares.":"Hạn mức là số do từng hãng đo. Phần của một dự án là ước tính: không hãng nào cho biết một token lấy bao nhiêu hạn mức, nên số đã đo được chia theo giá API của token từng dự án. Phần dùng trong ứng dụng riêng của các hãng tính vào cùng hạn mức và cũng nằm trong các con số này.",
 "The idev command here is older than this extension. Run idev deploy once.":"Lệnh idev ở đây cũ hơn extension này. Hãy chạy idev deploy một lần.",
-"{0} weekly used":"{0}: đã dùng trong tuần"
+"{0} weekly used":"{0}: đã dùng trong tuần",
+"click to clean up":"bấm để dọn",
+"{0} is complete on {1}. What it left on {2} could not be cleaned up yet.":"{0} đã đủ mọi thứ trên {1}. Phần để lại trên {2} chưa dọn xong.",
+"Move {0} to Which Host?":"Chuyển {0} sang máy nào?",
+"It will live there from now on":"Từ đó dự án ở luôn máy ấy",
+"Move to {0}":"Chuyển sang {0}",
+"Moving {0} to {1}…":"Đang chuyển {0} sang {1}…",
+"Move {0} to {1} for good?":"Chuyển hẳn {0} sang {1}?",
+"It will be in {0} on {1}. Files, Git history, sessions and tasks go along, also files outside Git such as .env.":"Dự án sẽ nằm ở {0} trên {1}. Tệp, lịch sử Git, session và task đi theo, kể cả tệp ngoài Git như .env.",
+"Once everything there is compared by checksum, the old folder on {0} goes to the Trash.":"Khi mọi thứ ở đó đã được đối chiếu checksum, thư mục cũ trên {0} vào Thùng rác.",
+"Move Anyway":"Vẫn chuyển",
+"{0} is still in use on {1}":"{0} vẫn đang được dùng trên {1}",
+"Nothing was moved yet. Stop these first. If you move anyway, they are not stopped, but the folder they work in is gone.":"Chưa chuyển gì. Hãy dừng những thứ này trước. Nếu vẫn chuyển, chúng không bị dừng nhưng thư mục chúng đang dùng sẽ không còn."
 }

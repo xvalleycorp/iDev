@@ -46,6 +46,7 @@
   "cmd.addProject": "Thêm dự án",
   "cmd.attach": "Thêm vào iDev",
   "cmd.detach": "Bỏ khỏi iDev (giữ tệp)",
+  "cmd.moveProject": "Chuyển hẳn sang máy khác…",
   "cmd.lend": "Tạm làm ở máy khác…",
   "cmd.bringBack": "Đưa về từ máy kia",
   "cmd.cleanUpLent": "Xoá bản chép tạm",

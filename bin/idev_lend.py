@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Cho mượn: dự án vẫn thuộc máy nhà, nhưng tạm thời làm thật ở máy khác, tới khi chủ đưa về. `idev lend`, `idev back`.
+Chuyển hẳn: dự án sang ở luôn máy khác, bản cũ vào Thùng rác. `idev move`, dùng chung các bước chép với cho mượn.
 
 Máy nhà giữ nguyên bản của nó trong lúc cho mượn. Máy mượn làm trên một bản chép ở ~/.idev/guest/TÊN/, đưa về xong thì xoá sạch.
 Hai máy không cần vào được nhau: mọi thứ đi qua máy đang gõ lệnh, và được tính lại tổng kiểm ở cả hai đầu.
 
 Trong danh bạ, dòng của dự án trỏ sang máy mượn, nên mọi lệnh tự đi tới đó; máy nhà nằm trong một dòng chú thích:
   # away: TÊN MÁY_NHÀ ĐƯỜNG_DẪN_NHÀ      đang cho mượn
-  # clean: TÊN MÁY_MƯỢN                  đã về nhà, nhưng máy mượn chưa dọn xong
+  # clean: TÊN MÁY                       đã về nhà (hoặc đã chuyển hẳn đi), nhưng máy này chưa dọn xong
 
 Nửa đầu tệp chạy trên máy giữ mã (`idev_lend.py VIỆC ĐƯỜNG_DẪN ...`), nửa sau chạy ở máy gõ lệnh (`idev_lend.py lend|back ...`).
 """
@@ -15,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import plistlib
 import re
 import shlex
 import shutil
@@ -340,6 +342,16 @@ def prefs(root: Path) -> dict:
         return {}
 
 
+def colors(root: Path) -> dict[str, str]:
+    """Màu chủ đã đặt cho dự án, các cuộc trò chuyện và task của nó."""
+    try:
+        got = json.loads((BASE / "colors.json").read_text())
+    except (OSError, ValueError):
+        return {}
+    mine = {f"project:{root}", *(f"chat:{f.stem}" for f in chats(root)), *(f"task:{d.name}" for d in tasks(root))}
+    return {k: c for k, c in got.items() if k in mine}
+
+
 def state_out(root: Path, out, whole: bool):
     """Gửi session, task, bằng chứng và lịch sử. whole: gửi cả lịch sử không nằm trong iDev (máy mượn sắp bị xoá nên không được bỏ lại gì)."""
     items, known = [], sessions(root)
@@ -354,7 +366,7 @@ def state_out(root: Path, out, whole: bool):
     live = [str(w) for w in worktrees(root) if w.is_dir()]
     with tempfile.TemporaryDirectory() as tmp:
         meta = Path(tmp) / "meta"
-        meta.write_text(json.dumps({"root": str(root), "work": str(BASE / "work" / root.name), "live": live, "models": prefs(root)}))
+        meta.write_text(json.dumps({"root": str(root), "work": str(BASE / "work" / root.name), "live": live, "models": prefs(root), "colors": colors(root) if whole else {}}))
         pack(out, [("meta", meta), *items])
 
 
@@ -517,6 +529,8 @@ def state_in(root: Path, name: str, src, who: str) -> dict:
                 all_ = {}
             all_.pop(str(root), None)
             put(BASE / "models.json", json.dumps({**all_, **({str(root): meta["models"]} if meta["models"] else {})}, ensure_ascii=False))
+        for k, c in deep([list(x) for x in (meta.get("colors") or {}).items()]):
+            hub("color", root, op="color", keys=[k], color=c)
         return {"chats": len(ids), "tasks": len(have), "notes": list(dict.fromkeys(notes))}
     finally:
         shutil.rmtree(hold, ignore_errors=True)
@@ -588,12 +602,59 @@ def running(root: Path) -> list[str]:
     return got
 
 
-def look(root: Path, name: str) -> dict:
-    """Trước khi cho mượn: có gì cản không, và chủ nên biết gì."""
+def services(root: Path) -> list[str]:
+    """Những thứ máy này tự chạy từ trong thư mục: launchd, systemd, cron. Thư mục đi mất thì chúng hỏng."""
+    got, within = [], re.compile(re.escape(str(root)) + r"(?![\w.-])")
+    for f in sorted((HOME / "Library/LaunchAgents").glob("*.plist")):
+        try:
+            if within.search(json.dumps(plistlib.loads(f.read_bytes()), default=str, ensure_ascii=False)):
+                got.append(f.stem)
+        except Exception:  # plist hỏng thì launchd cũng không chạy nó
+            continue
+    for f in sorted((HOME / ".config/systemd/user").glob("*.service")):
+        if f.is_file() and within.search(f.read_text(errors="replace")):
+            got.append(f.name)
+    if shutil.which("crontab"):
+        out = subprocess.run(["crontab", "-l"], capture_output=True, text=True, errors="replace", stdin=subprocess.DEVNULL).stdout
+        if any(within.search(l) for l in out.splitlines() if not l.lstrip().startswith("#")):
+            got.append("crontab")
+    return got
+
+
+def leaving(root: Path, to: str, force: bool) -> list[str]:
+    """Chuyển hẳn thì bản ở đây sẽ biến mất, nên phải xét kỹ hơn cho mượn. Trả về điều chủ nên biết."""
+    if root.is_symlink():
+        raise Wrong(f"{root} is a link, not the folder itself. Attach the real folder first")
+    if HOME not in root.parents:
+        raise Wrong(f"{root} is not inside your home folder, iDev does not remove it")
+    if any(root in f.resolve().parents for f in (Path(__file__), BASE / "projects.conf")):
+        raise Wrong(f"iDev itself runs from {root} here, so it cannot move that folder away")
+    mine = worktrees(root)
+    trees = [Path(l[9:]) for l in git(root, "worktree", "list", "--porcelain").splitlines() if l.startswith("worktree ")][1:]
+    if other := [str(t) for t in trees if t.is_dir() and t not in mine]:
+        raise Wrong("it has other worktrees here, which would stop working:\n" + "\n".join(f"  {t}" for t in other)
+                    + "\nTheir branches go along, their folders do not. Commit what is in them, then: git worktree remove FOLDER")
+    busy = [f"{n} ({p})" for p, n in users(root, stop=True)]
+    jobs = services(root)
+    if (busy or jobs) and not force:
+        raise Wrong("still in use here:\n" + "\n".join([f"  {x}" for x in busy[:10]] + [f"  {x}, started by this computer itself" for x in jobs])
+                    + "\nStop them first. Or add --force: they are not stopped, but lose the folder they work in")
+    notes = [f"still in use on the old host, and now without their folder: {', '.join([*busy[:6], *jobs])}"] if busy or jobs else []
+    try:
+        own = json.loads((HOME / ".claude.json").read_text())["projects"][str(root)].get("mcpServers") or {}
+    except (OSError, ValueError, KeyError, AttributeError):
+        own = {}
+    if own:
+        notes.append(f"MCP servers that Claude Code only has for this project on the old host, add them again on {to}: {', '.join(sorted(own))}")
+    return notes
+
+
+def look(root: Path, name: str, to: str = "", force: bool = False) -> dict:
+    """Trước khi cho mượn: có gì cản không, và chủ nên biết gì. Có `to`: chuyển hẳn sang máy đó."""
     if not root.is_dir():
         raise Wrong(f"no such folder: {root}")
     if (root / ".git").is_file():
-        raise Wrong("this project is a worktree of another repository, its Git data is not in this folder. Lend that repository instead")
+        raise Wrong("this project is a worktree of another repository, its Git data is not in this folder. Choose that repository instead")
     book = (BASE / "projects.conf").read_text() if (BASE / "projects.conf").exists() else ""
     within = [l.split(None, 2)[0] for l in book.splitlines() if l and not l.startswith("#") and len(l.split(None, 2)) == 3 and l.split(None, 2)[2].strip().startswith(f"{root}/")]
     if within:
@@ -603,13 +664,13 @@ def look(root: Path, name: str) -> dict:
             raise Wrong(f"task {w.name} has changes that are not committed, in {w}. Commit or discard them first")
     if run := running(root):
         raise Wrong(f"{run[0]} is still running. Wait for it, or stop it first")
-    notes, agents = [], set()
+    notes, agents = leaving(root, to, force) if to else [], set()
     for f in chats(root):
         r = json.loads(f.read_text())
         agents |= {r.get("agent")} | {a for a in (r.get("sessions") or {})}
     trees = [l[9:] for l in git(root, "worktree", "list", "--porcelain").splitlines() if l.startswith("worktree ")][1:]
     mine = {str(w) for w in worktrees(root)}
-    if other := [t for t in trees if t not in mine]:
+    if not to and (other := [t for t in trees if t not in mine]):
         notes.append(f"these worktrees stay here, do not work in them meanwhile: {', '.join(other)}")
     links = [p for p, st in walk(root) if stat.S_ISLNK(st.st_mode) and os.readlink(root / p).startswith("/") and not p.startswith(".git/")]
     if links:
@@ -617,9 +678,124 @@ def look(root: Path, name: str) -> dict:
     gone = sorted({str(d.relative_to(root)) for s in SKIP - {"__pycache__"} for d in (root / s, *root.glob(f"*/{s}")) if d.is_dir()})
     if gone:
         notes.append(f"not copied, install or build again there: {', '.join(gone[:8])}{' …' if len(gone) > 8 else ''}")
-    if busy := users(root):
+    if not to and (busy := users(root)):
         notes.append(f"still running at home, and not touched: {', '.join(f'{n} ({p})' for p, n in busy[:6])}")
-    return {"notes": notes, "agents": sorted(a for a in agents if a)}
+    return {"notes": notes, "agents": sorted(a for a in agents if a), "mode": root.stat().st_mode & 0o777}
+
+
+# Chuyển hẳn: bản mới nằm ngay ở chỗ thật. Tới khi danh bạ đổi, tệp `.coming` ghi nó là của iDev và những gì đã có sẵn ở đây từ trước.
+
+def traces(root: Path) -> set[Path]:
+    """Mọi tệp và thư mục ngoài dự án mà iDev hay Claude Code đang giữ cho nó trên máy này."""
+    past = {CLAUDE / coded(root), *histories(root)}
+    return {*(f for d in past for f in d.rglob("*")), *past, *tasks(root), *worktrees(root), *(g for f in chats(root) for g in (f, f.with_suffix(".events")))}
+
+
+def site(root: Path, name: str, size: int, mode: int) -> dict:
+    """Chuẩn bị chỗ ở mới. Lần trước đứt giữa chừng thì chép tiếp vào đúng chỗ đó."""
+    f = BASE / "lent" / f"{name}.coming"
+    was = json.loads(f.read_text()) if f.exists() else {}
+    again = was.get("state") == "copying" and was.get("root") == str(root)
+    if was.get("state") == "copying" and not again:
+        drop(name)
+    if os.path.lexists(root) and not again:
+        raise Wrong(f"{root} already exists, nothing was changed. Name another folder: idev move {name} HOST FOLDER")
+    up = next(d for d in root.parents if d.is_dir())
+    free = shutil.disk_usage(up).free
+    if size > free * 0.9:
+        raise Wrong(f"not enough disk space: {size / 1e9:.1f} GB needed, {free / 1e9:.1f} GB free")
+    if not again:
+        put(f, json.dumps({"root": str(root), "state": "copying", "had": [str(p) for p in traces(root) if os.path.lexists(p)], "models": prefs(root)}))
+    root.mkdir(parents=True, exist_ok=True)
+    os.chmod(root, mode | 0o700)
+    return {"agents": [a for a in ("claude", "agy", "codex") if shutil.which(a)]}
+
+
+def coming(name: str, state: str):
+    """copying: iDev được xoá. landed: danh bạ đang trỏ tới, không ai được xoá nữa. Rỗng: xong hẳn."""
+    f = BASE / "lent" / f"{name}.coming"
+    if not state:
+        f.unlink(missing_ok=True)
+    elif f.exists():
+        put(f, json.dumps({**json.loads(f.read_text()), "state": state}))
+
+
+def drop(name: str) -> dict:
+    """Chuyển không thành: gỡ đúng những gì vừa chép tới, không đụng tới thứ đã có ở đây từ trước."""
+    f = BASE / "lent" / f"{name}.coming"
+    was = json.loads(f.read_text()) if f.exists() else {}
+    if was.get("state") != "copying":
+        return {"left": []}
+    root, had = Path(was["root"]), set(was["had"])
+    hub("fade", root)
+    hub("forget", root)
+    for p in sorted(traces(root), key=lambda p: -len(p.parts)):
+        if str(p) not in had and os.path.lexists(p):
+            erase(p)
+    if prefs(root) != was["models"]:
+        all_ = json.loads((BASE / "models.json").read_text())
+        all_.pop(str(root), None)
+        put(BASE / "models.json", json.dumps({**all_, **({str(root): was["models"]} if was["models"] else {})}, ensure_ascii=False))
+    erase(root)
+    for x in (".in", ".state"):
+        erase(BASE / "lent" / (name + x))
+    hub("load", root)
+    f.unlink()
+    return {"left": [str(root)] if os.path.lexists(root) else []}
+
+
+def trash(p: Path) -> str:
+    """Bỏ vào Thùng rác. Máy không có thì cất sang một bên: không bao giờ xoá hẳn bản cũ."""
+    for c in ([os.environ.get("IDEV_TRASH") or "/usr/bin/trash"], ["gio", "trash"]):
+        if shutil.which(c[0]):
+            subprocess.run([*c, str(p)], capture_output=True)
+            if not os.path.lexists(p):
+                return "the Trash"
+    to = BASE / "moved" / time.strftime("%Y%m%d-%H%M%S")
+    to.mkdir(parents=True, exist_ok=True, mode=0o700)
+    shutil.move(str(p), str(to / p.name))
+    return str(BASE / "moved")
+
+
+def retire(root: Path, name: str) -> dict:
+    """Dự án đã ở hẳn máy khác và đủ mọi thứ: bản cũ, session và task của nó vào Thùng rác. Đứt giữa chừng thì làm lại được."""
+    users(root, stop=True)
+    hub("fade", root)
+    hub("forget", root)
+    bag, past, trees = BASE / "lent" / f"{name} sessions", histories(root), worktrees(root)
+    if (BASE / "cost.db").exists():  # lịch sử Claude Code được tính ở máy mới, nên ở đây thôi tính
+        try:
+            con = sqlite3.connect(BASE / "cost.db", timeout=20)
+            for d in past:
+                mine = "(SELECT id FROM files WHERE substr(path, 1, ?) = ?)"
+                a = (len(str(d)) + 1, f"{d}/")
+                for t in ("calls", "compacts"):
+                    con.execute(f"DELETE FROM {t} WHERE file IN {mine}", a)
+                con.execute("DELETE FROM files WHERE substr(path, 1, ?) = ?", a)
+            con.commit()
+            con.close()
+        except sqlite3.Error:
+            pass
+    # Task đi sau cùng: lịch sử và worktree được tìm ra nhờ chúng.
+    for kind, all_ in (("claude", past), ("work", [w for w in trees if w.is_dir()]), ("chats", [g for f in chats(root) for g in (f.with_suffix(".events"), f)]), ("", tasks(root))):
+        for p in all_:
+            to = bag / (kind or p.parent.parent.name) / p.name
+            if p.exists():
+                to.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+                shutil.move(str(p), str(to))
+    for d in (BASE / "tasks" / root.name, BASE / "proofs" / root.name, BASE / "work" / root.name):
+        try:
+            d.rmdir()
+        except OSError:
+            pass
+    if prefs(root):
+        all_ = json.loads((BASE / "models.json").read_text())
+        all_.pop(str(root), None)
+        put(BASE / "models.json", json.dumps(all_, ensure_ascii=False))
+    where = [trash(p) for p in (bag, root) if os.path.lexists(p)]
+    for x in (".json", ".base"):
+        (BASE / "lent" / (name + x)).unlink(missing_ok=True)
+    return {"left": [], "where": where[-1] if where else "the Trash"}
 
 
 def guest(name: str) -> Path:
@@ -656,12 +832,12 @@ def room(name: str, base: str, size: int) -> dict:
     return {"root": str(root), "agents": [a for a in ("claude", "agy", "codex") if shutil.which(a)]}
 
 
-def seal(root: Path, name: str, to: str) -> dict:
+def seal(root: Path, name: str, to: str, moved: bool = False) -> dict:
     """Từ đây máy này không nhận việc mới cho dự án nữa. Có gì đang chạy thì từ chối và để nguyên như cũ."""
     f = BASE / "lent" / f"{name}.json"
     was = f.read_text() if f.exists() else None
     mem = CLAUDE / coded(root) / "memory"
-    now = {"name": name, "root": str(root), "to": to, "at": time.time(), "chats": [c.stem for c in chats(root)], "tasks": [f"{d.parent.parent.name}/{d.name}" for d in tasks(root)],
+    now = {"name": name, "root": str(root), "to": to, **({"moved": True} if moved else {}), "at": time.time(), "chats": [c.stem for c in chats(root)], "tasks": [f"{d.parent.parent.name}/{d.name}" for d in tasks(root)],
            "memory": {f"memory/{g.relative_to(mem)}": digest(g) for g in mem.rglob("*") if g.is_file()} if mem.is_dir() else {}}
     put(f, json.dumps(now))
     f.chmod(0o600)
@@ -716,6 +892,9 @@ def erase(p: Path):
 
 def wipe(name: str) -> dict:
     """Trả lại máy mượn. Chỉ làm khi mọi thứ đã được xác nhận là có ở nhà, hoặc khi máy mượn chưa từng làm gì."""
+    f = BASE / "lent" / f"{name}.json"
+    if f.exists() and (was := json.loads(f.read_text())).get("moved"):  # chỉ được gọi khi danh bạ đã ghi dự án ở hẳn máy khác
+        return retire(Path(was["root"]), name)
     now = lease(name)
     if not now:
         return {"left": []}
@@ -798,11 +977,17 @@ def host_side(do: str, a: list[str]) -> object:
         hub("load", root)
         return got
     if do == "look":
-        return look(root, a[1])
+        return look(root, a[1], a[2] if a[2:] else "", a[3:] == ["force"])
+    if do == "site":
+        return site(root, a[1], int(a[2]), int(a[3]))
+    if do == "coming":
+        return coming(a[0], a[1])
+    if do == "drop":
+        return drop(a[0])
     if do == "room":
         return room(a[0], a[1], int(a[2]))
     if do == "seal":
-        return seal(root, a[1], a[2])
+        return seal(root, a[1], a[2], a[3:] == ["moved"])
     if do == "unseal":
         return unseal(root, a[1])
     if do == "halt":
@@ -848,7 +1033,8 @@ class Host:
             if "idev_lend.py" in text and "No such file" in text:
                 text = "iDev there is older than here, run: idev deploy"
             lines = [l for l in text.splitlines() if l.strip()]
-            raise Wrong(f"{self.name}: " + (next((l.removeprefix("idev: ") for l in lines if l.startswith("idev: ")), "") or "\n".join(lines[-3:]) or f"exit {p.returncode}"))
+            said = re.search(r"^idev: (.+?)(?=^idev: |\Z)", text, re.M | re.S)
+            raise Wrong(f"{self.name}: " + (said[1].strip() if said else "\n".join(lines[-3:]) or f"exit {p.returncode}"))
 
     def ask(self, *a: str, text: str = "") -> object:
         p = self.start(*a, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
@@ -1002,13 +1188,70 @@ def tidy(book: Book, name: str):
     """Dọn máy mượn sau khi mọi thứ đã về nhà. Chưa dọn được thì danh bạ còn ghi, chạy `idev back` lần nữa là dọn tiếp."""
     host = book.dirty[name]
     try:
-        left = Host(host).ask("wipe", name)["left"]
-        if left:
-            raise Wrong(f"{host}: could not delete {', '.join(left[:5])}")
+        got = Host(host).ask("wipe", name)
+        if got["left"]:
+            raise Wrong(f"{host}: could not delete {', '.join(got['left'][:5])}")
     except Wrong as e:
-        raise Wrong(f"{name} is home and complete, but {host} is not cleaned up yet: {e}\nRun this again later: idev back {name}")
+        raise Wrong(f"{name} is complete on {book.rows[name][0]}, but {host} is not cleaned up yet: {e}\nRun this again later: idev back {name}")
     book.edit("cleaned", name)
-    print(f"Nothing of {name} is left on {host}.")
+    print(f"The old folder and its sessions on {host} are in {got['where']}. Look at {name} on {book.rows[name][0]} before you empty it." if "where" in got else f"Nothing of {name} is left on {host}.")
+
+
+def missing(seen: dict, got: dict, then: str) -> list[str]:
+    return [f"{label} is not installed {then}" for a, label in dict(agy="Antigravity", claude="Claude Code", codex="Codex").items() if a in seen["agents"] and a not in got["agents"]]
+
+
+def move(name: str, to: str, folder: str = "", force: bool = False):
+    """Chuyển hẳn. Chép, khoá bản cũ, chép nốt, đối chiếu tổng kiểm, đổi danh bạ, rồi bản cũ mới vào Thùng rác."""
+    book = Book()
+    if name not in book.rows:
+        raise Wrong(f"{name} is not in the list of projects. Add it first: idev project attach PATH")
+    if name in book.away:
+        raise Wrong(f"{name} belongs to {book.away[name][0]} and is working on {book.rows[name][0]} for now. Bring it back first: idev back {name}")
+    if name in book.dirty:
+        tidy(book, name)
+    at, root = book.rows[name]
+    if at == to:
+        raise Wrong(f"{name} already lives on {to}")
+    dest = os.path.normpath(folder or f"{os.environ['IDEV_ROOT']}/{Path(root).name}")
+    if not dest.startswith("/"):
+        raise Wrong(f"give the whole path of the folder on {to}, starting with /")
+    if taken := [n for n, x in book.rows.items() if x[0] == to and (x[1] == dest or dest.startswith(f"{x[1]}/"))]:
+        raise Wrong(f"{dest} on {to} belongs to {taken[0]}. Name another folder: idev move {name} {to} FOLDER")
+    home, there = Host(at), Host(to)
+    seen = home.ask("look", root, name, to, *(["force"] if force else []))
+    size = home.ask("sums", root)["size"]
+    got = there.ask("site", dest, name, str(size), str(seen["mode"]))
+    sealed = ok = False
+    try:
+        say(f"{name}: {size / 1e6:,.0f} MB, from {at} to {to}")
+        copy_to(home, root, there, dest, name)
+        home.ask("seal", root, name, to, "moved")
+        sealed = True
+        copy_to(home, root, there, dest, name)
+        came = json.loads(relay(home, ("state-out", root, "whole"), there, ("state-in", dest, name, at)).split(MARK, 1)[1])
+        there.ask("coming", name, "landed")
+        ok = True
+        book.edit("move", name, to, dest)
+    except BaseException:
+        ok = ok and Book().rows.get(name) == (to, dest)
+        if not ok:
+            say("Putting everything back as it was…")
+            for h, a in ([(home, ("unseal", root, name))] if sealed else []) + [(there, ("coming", name, "copying")), (there, ("drop", name))]:
+                try:
+                    h.ask(*a)
+                except Wrong as e:
+                    say(f"idev: {e}")
+        raise
+    print(f"{name} now lives on {to}, in {dest}. Checksums match, and {came['chats']} sessions and {came['tasks']} tasks went along.")
+    for n in [*seen["notes"], *came["notes"], *missing(seen, got, f"on {to}, its sessions wait there until it is"), *([f"its folder was {root} before. Files that name the old place may need a change"] if dest != root else [])]:
+        print(f"- {n}")
+    sys.stdout.flush()
+    try:
+        there.ask("coming", name, "")
+    except Wrong as e:
+        say(f"idev: {e}")
+    tidy(book, name)
 
 
 def lend(name: str, to: str):
@@ -1050,7 +1293,7 @@ def lend(name: str, to: str):
         raise
     print(f"{name} now works on {to}, in {copy}. It still belongs to {at}.")
     print(f"{came['chats']} sessions and {came['tasks']} tasks went along. New work is only on {to} until: idev back {name}")
-    for n in [*seen["notes"], *came["notes"], *[f"{dict(agy='Antigravity', claude='Claude Code', codex='Codex')[a]} is not installed on {to}, its sessions wait until the project is back" for a in seen["agents"] if a not in got["agents"] and a in ("agy", "claude", "codex")]]:
+    for n in [*seen["notes"], *came["notes"], *missing(seen, got, f"on {to}, its sessions wait until the project is back")]:
         print(f"- {n}")
 
 
@@ -1114,6 +1357,11 @@ def main():
     try:
         if do == "lend" and len(a) == 2:
             return lend(*a)
+        if do == "move":
+            names = [x for x in a if x != "--force"]
+            if len(names) not in (2, 3) or any(x.startswith("-") for x in names):
+                raise Wrong("usage: idev move PROJECT HOST [FOLDER] [--force]")
+            return move(*names, force="--force" in a)
         if do == "back" and a:
             opts = {x for x in a[1:]}
             if opts - {"--keep", "--force", "--abandon"}:

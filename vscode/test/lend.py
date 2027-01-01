@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Thử cho mượn: hai máy giả (hai thư mục HOME, ssh giả), hub thật, agent giả. Không đụng máy thật, không tốn token.
+"""Thử cho mượn và chuyển hẳn: hai máy giả (hai thư mục HOME, ssh giả), hub thật, agent giả. Không đụng máy thật, không tốn token.
    python3 vscode/test/lend.py bin/idev"""
 import atexit, hashlib, json, os, re, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
@@ -37,6 +37,10 @@ env = {**os.environ, "PATH": f"{top}/fake:{os.environ['PATH']}", "IDEV_CONF": st
        "IDEV_FAKE_ACP": os.path.abspath(Path(__file__).with_name("fake-acp.py")), "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
 os.environ.update({k: v for k, v in env.items() if k.startswith("GIT_")})
 env.pop("IDEV_IN_TASK", None)
+# Thùng rác giả: của thật là của người đang ngồi máy, dù HOME là gì.
+(top / "fake/trash").write_text('#!/bin/sh\nmkdir -p "$HOME/.Trash" && mv "$1" "$HOME/.Trash/"\n')
+(top / "fake/trash").chmod(0o755)
+env["IDEV_TRASH"] = str(top / "fake/trash")
 homes = {h: top / h for h in ("one", "two")}
 
 
@@ -220,7 +224,7 @@ r = lambda i: json.loads((homes["one"] / f".idev/chats/{i}.json").read_text())
 check("Antigravity starts anew with a summary where it went on, and not where it did not", (r(g)["session"], r(g)["handoff"]) == ("", True) and r(quiet)["session"] and not r(quiet).get("handoff") and r(c)["session"] == sid, (r(g), r(quiet)))
 check("the task is home with its new commit", (work / "t").read_text() == "t2\n" and not sh(work, "git status --porcelain") and json.loads((td / "task.json").read_text())["cwd"] == str(work))
 check("models are home, others untouched", json.loads((homes["one"] / ".idev/models.json").read_text()) == {"/else": {"x": 1}, str(home): {"on": True}})
-left = [str(f.relative_to(homes["two"])) for f in homes["two"].rglob("*") if "shop" in str(f.relative_to(homes["two"])) or f.is_file() and not {"bin", "com.apple.python"} & set(f.parts) and "shop" in f.read_bytes().decode(errors="replace")]
+left = [str(f.relative_to(homes["two"])) for f in homes["two"].rglob("*") if "shop" in str(f.relative_to(homes["two"])) or f.is_file() and not {"bin", "com.apple.python", "arg0-macos", "arg0"} & set(f.parts) and "shop" in f.read_bytes().decode(errors="replace")]
 check("the other host kept nothing", set(left) <= {".idev/projects.conf", ".idev/hub.log", ".idev/fake.log"}, left)
 check("another project's typed history there stays", "other" in (homes["two"] / ".claude/history.jsonl").read_text())
 check("home takes messages again", "welcome back" in str(say("one", g, "welcome back")["events"]))
@@ -245,6 +249,97 @@ check("--abandon works at home again", code == 0 and "# away" not in book() and 
 (top / "two.down").unlink()
 check("and never deletes what is there", guest.exists() and "never came back" in run("lend", "shop", "two")[2] and guest.exists())
 check("home still works after that refusal", isinstance(hub("one", "open", chat=c), dict))
+
+# Chuyển hẳn.
+cafe = homes["one"] / "Labs/cafe"
+cafe.mkdir()
+cafe.chmod(0o755)
+sh(cafe, "git init -qb main; echo a > a; echo .env > .gitignore; git add .; git commit -qm 1; git branch side; echo S=1 > .env; mkdir node_modules; echo n > node_modules/n; echo open >> a; mkdir empty")
+run("project", "-H", "one", "attach", str(cafe), "cafe")
+run("project", "-H", "one", "group", "Shops", "cafe")
+m = hub("one", "new", agent="claude", path=str(cafe))["id"]
+say("one", m, "remember")
+hub("one", "color", keys=[f"project:{cafe}", f"chat:{m}", f"project:{home}"], color="blue")
+clog = homes["one"] / ".claude/projects" / coded(cafe) / "cafe-session-1.jsonl"
+clog.parent.mkdir(parents=True)
+clog.write_text(L(type="user", uuid="c1", cwd=str(cafe), message={"content": f"in {cafe}/a"}))
+cw = homes["one"] / ".idev/work/cafe/0102-bbbb"
+sh(cafe, f"git worktree add -qb idev/0102-bbbb {cw}; cd {cw}; echo t > t; git add t; git commit -qm task")
+ct = homes["one"] / ".idev/tasks/cafe/0102-bbbb"
+ct.mkdir(parents=True)
+(ct / "task.json").write_text(json.dumps({"id": "0102-bbbb", "project": "cafe", "root": str(cafe), "cwd": str(cw), "branch": "idev/0102-bbbb", "state": "done", "started": 1, "updated": 1, "kind": "task", "title": "t", "agent": "claude"}))
+new = homes["two"] / "Labs/cafe"
+# Ở máy mới từng có một dự án cùng chỗ: lịch sử cũ của nó phải còn, kể cả khi chuyển không thành.
+past = homes["two"] / ".claude/projects" / coded(new) / "from-long-ago.jsonl"
+past.parent.mkdir(parents=True)
+past.write_text(L(type="user", uuid="p", cwd=str(new)))
+was, listed = files(cafe), book()
+
+
+def untouched(name, got, want):
+    check(name, got[0] and want in got[2] and files(cafe) == was and re.sub("# rev.*", "", book()) == re.sub("# rev.*", "", listed) and not new.exists() and past.exists() and len(list(past.parent.iterdir())) == 1
+          and not (homes["two"] / ".idev/tasks/cafe/0102-bbbb").exists() and m in chats("one") and m not in chats("two") and not list((homes["one"] / ".idev/lent").glob("cafe*")) and not list((homes["two"] / ".idev/lent").glob("cafe*")), got)
+
+
+untouched("move: a task may not", run("move", "cafe", "two", IDEV_IN_TASK="1"), "may not")
+untouched("move: not to its own host", run("move", "cafe", "one"), "already lives")
+untouched("move: a folder needs its whole path", run("move", "cafe", "two", "x/y"), "whole path")
+(homes["two"] / "Labs/taken").mkdir()
+untouched("move: nothing is overwritten", run("move", "cafe", "two", str(homes["two"] / "Labs/taken")), "already exists")
+sh(cafe, f"git worktree add -qb extra {top}/one/Labs/cafe-extra")
+was = files(cafe)
+untouched("move: other worktrees are named", run("move", "cafe", "two"), "cafe-extra")
+sh(cafe, f"git worktree remove {top}/one/Labs/cafe-extra")
+was = files(cafe)
+stand = subprocess.Popen(["sleep", "300"], cwd=cafe)
+untouched("move: not while a program works in it", run("move", "cafe", "two"), "sleep")
+stand.kill(); stand.wait()
+import plistlib
+agent = homes["one"] / "Library/LaunchAgents/my.cafe.plist"
+agent.parent.mkdir(parents=True)
+agent.write_bytes(plistlib.dumps({"Label": "my.cafe", "ProgramArguments": ["/bin/sh", f"{cafe}-2/run"]}))
+later = homes["one"] / "Library/LaunchAgents/my.other.plist"
+later.write_bytes(plistlib.dumps({"Label": "my.other", "WorkingDirectory": str(cafe)}))
+got = run("move", "cafe", "two")
+untouched("move: nor while the computer starts something from it", got, "my.other, started by")
+check("a folder with a similar name is not it", "my.cafe" not in got[2])
+later.unlink()
+hub("one", "send", chat=m, text="slow", images=[], key="m")
+untouched("move: not while a session runs", run("move", "cafe", "two"), "is running")
+while hub("one", "open", chat=m)["chat"]["state"] != "idle":
+    time.sleep(0.1)
+# Đứt đúng lúc mọi thứ đã sang tới nơi mà danh bạ chưa đổi.
+(top / "fake/ssh").write_text(real.replace("h=$1; shift\n", 'h=$1; shift\ncase "$*" in *coming*landed*) echo down >&2; exit 255;; esac\n'))
+untouched("move: cut off at the last moment, all is as before", run("move", "cafe", "two"), "down")
+(top / "fake/ssh").write_text(real)
+check("and the session still answers at home", "still here" in str(say("one", m, "still here")["events"]))
+was = files(cafe)
+
+(top / "fake/ssh").write_text(real.replace("h=$1; shift\n", 'h=$1; shift\ncase "$*" in *wipe*) echo down >&2; exit 255;; esac\n'))
+code, out, err = run("move", "cafe", "two")
+check("move: cleaning up can fail, the project has moved all the same", code and "now lives on two" in out and "not cleaned up" in err and "# clean: cafe one" in book() and run("where", "cafe")[1].strip() == f"two:{new}" and cafe.exists(), (out, err))
+check("the old copy takes no work", m in chats("two") and m not in chats("one") and "working on two" in str(hub("one", "new", agent="claude", path=str(cafe))), (chats("one"), chats("two")))
+(top / "fake/ssh").write_text(real)
+code, out, err = run("back", "cafe")
+check("doing it again finishes it", code == 0 and "the Trash" in out and not cafe.exists() and "# clean" not in book(), (out, err))
+check("the same files there, without node_modules", files(new) == strip(was) and (new / "empty").is_dir() and new.stat().st_mode & 0o777 == 0o755, ([k for k in {**files(new), **strip(was)} if files(new).get(k) != strip(was).get(k)], (new / "empty").is_dir(), oct(new.stat().st_mode)))
+check("git is sound there", not sh(new, "git fsck --no-dangling 2>&1 | grep -v '^notice' || true") and "side" in sh(new, "git branch") and sh(new, "git status --porcelain") .split("\n")[0].strip() == "M a", sh(new, "git status --porcelain"))
+check("its group stays behind, with the others in it", "# group@one: Shops = shop" in book(), book())
+bag = homes["one"] / ".Trash"
+check("the old folder is in the Trash, whole", files(bag / "cafe") == was)
+check("so are its sessions and tasks", {f.name for f in (bag / "cafe sessions").rglob("*")} >= {"cafe-session-1.jsonl", f"{m}.json", "0102-bbbb"} and not clog.exists() and not ct.exists() and not cw.exists())
+check("the history went along and speaks of the new folder", json.loads((past.parent / "cafe-session-1.jsonl").read_text())["message"]["content"] == f"in {new}/a" and past.exists())
+check("the session goes on there", "hello there" in str(say("two", m, "hello there")["events"]) and "remember" in str(hub("two", "open", chat=m)["events"]))
+check("the task has its worktree there", (homes["two"] / ".idev/work/cafe/0102-bbbb/t").exists())
+tint = lambda h: json.loads((homes[h] / ".idev/colors.json").read_text())
+check("colors went along", tint("two") == {f"project:{new}": "blue", f"chat:{m}": "blue"} and tint("one") == {f"project:{home}": "blue"}, (tint("one"), tint("two")))
+check("no marks left", not [f for h in homes.values() for f in (h / ".idev/lent").glob("cafe*")])
+other = homes["one"] / "Labs/thư mục/cafe mới"
+code, out, err = run("move", "cafe", "one", str(other))
+check("move: back again, to a folder of another name", code == 0 and "a" in files(other) and not new.exists() and run("where", "cafe")[1].strip() == f"one:{other}" and run("run", "cafe", "--", "pwd")[1].strip().endswith("cafe mới"), (out, err))
+check("with its sessions", "round trip" in str(say("one", m, "round trip")["events"]) and m not in chats("two"))
+code, out, err = run("lend", "cafe", "two")
+check("a lent project cannot be moved", code == 0 and "Bring it back first" in run("move", "cafe", "two")[2], (out, err))
 
 print("FAILED" if bad else "all good")
 sys.exit(bool(bad))

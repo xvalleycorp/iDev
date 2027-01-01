@@ -1548,8 +1548,6 @@
 "{0} item has a check that passes without trying what must hold, says the AI that read it|{0} items have a check that passes without trying what must hold, says the AI that read it":"{0}개 항목의 검사가 지켜야 할 것을 시험하지 않고 통과한다고, 읽어 본 AI가 말합니다",
 "{0} item was said to have every case tried, yet the check did not notice a planted flaw|{0} items were said to have every case tried, yet the check did not notice a planted flaw":"{0}개 항목은 모든 경우를 시험했다고 했지만, 검사가 일부러 심은 결함을 알아채지 못했습니다",
 "{0} still holds a copy of {1}":"{0}에 {1} 사본이 아직 남아 있습니다",
-"click to delete it":"클릭하여 삭제",
-"{0} is home and complete. Its temporary copy on {1} could not be deleted yet.":"{0} 프로젝트는 모두 돌아왔습니다. {1}의 임시 사본은 아직 삭제하지 못했습니다.",
 "on {0}, unreachable":"{0}, 연결할 수 없음",
 "on {0} for now":"지금은 {0}에서 작업 중",
 "Belongs to {0}. Agents, terminals and commands run on {1} until you bring it back.\n{2}":"{0} 소속입니다. 다시 가져올 때까지 에이전트, 터미널, 명령은 {1}에서 실행됩니다.\n{2}",
@@ -1598,5 +1596,17 @@
 "Tokens come from the history Claude Code, Antigravity and Codex keep on each host. Nothing leaves your machines, and a session copied between hosts counts once.":"토큰은 Claude Code, Antigravity, Codex가 각 호스트에 보관하는 기록에서 가져옵니다. 어떤 것도 컴퓨터 밖으로 나가지 않으며, 호스트 간에 복사된 세션은 한 번만 셉니다.",
 "The limits are what each provider measured. A project's share is an estimate: no provider says what a token takes from a limit, so the measured use is divided by the API price of each project's tokens. Use in the providers' own apps counts toward the same limit and ends up in these shares.":"한도는 각 제공업체가 측정한 값입니다. 프로젝트의 비율은 추정치입니다. 토큰 하나가 한도를 얼마나 쓰는지 알려 주는 제공업체가 없으므로, 측정된 사용량을 각 프로젝트 토큰의 API 가격에 따라 나눕니다. 제공업체 자체 앱에서의 사용도 같은 한도에 포함되어 이 비율에 들어갑니다.",
 "The idev command here is older than this extension. Run idev deploy once.":"여기의 idev 명령이 이 확장보다 오래되었습니다. idev deploy를 한 번 실행하세요.",
-"{0} weekly used":"{0}: 이번 주 사용"
+"{0} weekly used":"{0}: 이번 주 사용",
+"click to clean up":"클릭하여 정리",
+"{0} is complete on {1}. What it left on {2} could not be cleaned up yet.":"{0} 프로젝트는 {1}에 모두 있습니다. {2}에 남은 것은 아직 정리하지 못했습니다.",
+"Move {0} to Which Host?":"{0} 프로젝트를 어느 호스트로 옮길까요?",
+"It will live there from now on":"앞으로 그 호스트에 있게 됩니다",
+"Move to {0}":"{0}(으)로 옮기기",
+"Moving {0} to {1}…":"{0} 프로젝트를 {1}(으)로 옮기는 중…",
+"Move {0} to {1} for good?":"{0} 프로젝트를 {1}(으)로 완전히 옮길까요?",
+"It will be in {0} on {1}. Files, Git history, sessions and tasks go along, also files outside Git such as .env.":"{1}의 {0}에 놓입니다. 파일, Git 기록, 세션, 작업이 함께 가며, .env처럼 Git에 없는 파일도 포함됩니다.",
+"Once everything there is compared by checksum, the old folder on {0} goes to the Trash.":"그곳의 모든 내용을 체크섬으로 비교한 뒤, {0}의 이전 폴더는 휴지통으로 갑니다.",
+"Move Anyway":"그래도 옮기기",
+"{0} is still in use on {1}":"{0} 프로젝트가 {1}에서 아직 사용 중입니다",
+"Nothing was moved yet. Stop these first. If you move anyway, they are not stopped, but the folder they work in is gone.":"아직 아무것도 옮기지 않았습니다. 먼저 이것들을 중지하세요. 그래도 옮기면 중지되지는 않지만 작업 중인 폴더가 사라집니다."
 }

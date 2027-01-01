@@ -452,6 +452,18 @@ Máy giữ dự án đang quá tải, trong khi máy khác rảnh? Chuột phả
 
 Task hoặc phiên đang chạy phải xong hoặc được dừng trước. Dùng dòng lệnh: `idev lend my-app m5` và `idev back my-app`.
 
+### Chuyển hẳn dự án sang máy khác
+
+Chuột phải vào dự án, chọn **Move to Another Host…** rồi chọn máy. Từ đó dự án nằm trong thư mục dự án của máy ấy, cùng tệp, lịch sử Git, phiên, task và bằng chứng, kể cả tệp ngoài Git như `.env`. iDev đối chiếu tất cả bằng checksum rồi mới đổi máy cho dự án, sau đó mới đưa thư mục cũ và các phiên của nó vào Thùng rác của máy cũ. Hỏng ở bước nào trước đó thì mọi thứ vẫn nguyên chỗ cũ.
+
+- **Đóng các cửa sổ editor đang mở dự án trước đã**, và để task, phiên đang chạy làm xong.
+- **Vẫn đang được dùng?** iDev nêu tên các chương trình đang đứng trong thư mục và các dịch vụ máy đó tự chạy từ đấy. Hãy dừng chúng trước. **Move Anyway** (`--force`) không dừng chúng, nhưng thư mục chúng đang dùng sẽ không còn.
+- **Các git worktree khác** của dự án phải được gỡ trước: commit những gì trong đó rồi `git worktree remove`. Nhánh của chúng vẫn đi theo. Worktree của task iDev thì tự chuyển.
+- **Cài lại các gói** ở máy mới (`node_modules`, `.venv`, `.build` và tương tự). Nhóm của dự án ở lại với máy cũ.
+- **Chưa dọn được máy cũ?** Dự án vẫn đã chuyển xong. Bấm vào cảnh báo ở thanh bên, hoặc chạy `idev back my-app`, để dọn nốt.
+
+Dùng dòng lệnh: `idev move my-app m5`, hoặc `idev move my-app m5 /Users/me/code/my-app` nếu muốn thư mục khác. Thư mục mà chính iDev đang chạy từ đó thì không chuyển được.
+
 ## Dòng lệnh
 
 `idev help` liệt kê đầy đủ. Đặt `-H TÊN_MÁY` ngay sau tên lệnh để chọn máy.
@@ -468,6 +480,7 @@ Task hoặc phiên đang chạy phải xong hoặc được dừng trước. Dù
 | `idev push -H build-server ~/code/my-app` | Chép dự án lên máy khác, đối chiếu checksum, giữ bản gốc |
 | `idev lend my-app m5` | Cho dự án làm tạm ở máy khác. Dự án vẫn thuộc máy của nó |
 | `idev back my-app` | Đưa về nhà và xoá bản chép ở máy kia. `--keep` chỉ lưu tệp và lịch sử Git về nhà, `--force` lấy bản của máy kia ở chỗ cả hai cùng đổi, `--abandon` làm tiếp khi máy kia không còn |
+| `idev move my-app m5` | Chuyển hẳn dự án sang máy khác, thư mục cũ vào Thùng rác ở máy cũ. Thêm đường dẫn ở cuối để đặt vào chỗ khác, `--force` để chuyển cả khi còn thứ đang dùng nó |
 | `idev project new my-app` | Còn có `clone`, `attach`, `detach`, `rename`, `info`, `remove`, `group` |
 | `idev ask my-app agy "…"` | Hỏi một agent. Nó chỉ được đọc |
 | `idev task`, `show`, `diff`, `review`, `reply`, `check`, `merge`, `drop` | Task chạy ngầm |

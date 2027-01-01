@@ -1548,8 +1548,6 @@
 "{0} item has a check that passes without trying what must hold, says the AI that read it|{0} items have a check that passes without trying what must hold, says the AI that read it":"{0} รายการมีการตรวจที่ผ่านโดยไม่ได้ลองสิ่งที่ต้องเป็นจริง ตามที่ AI ที่อ่านบอก",
 "{0} item was said to have every case tried, yet the check did not notice a planted flaw|{0} items were said to have every case tried, yet the check did not notice a planted flaw":"{0} รายการถูกบอกว่าลองครบทุกกรณีแล้ว แต่การตรวจไม่พบข้อบกพร่องที่จงใจใส่ไว้",
 "{0} still holds a copy of {1}":"{0} ยังมีสำเนาของ {1} อยู่",
-"click to delete it":"คลิกเพื่อลบ",
-"{0} is home and complete. Its temporary copy on {1} could not be deleted yet.":"{0} กลับมาครบถ้วนแล้ว แต่ยังลบสำเนาชั่วคราวบน {1} ไม่ได้",
 "on {0}, unreachable":"อยู่ที่ {0} เชื่อมต่อไม่ได้",
 "on {0} for now":"อยู่ที่ {0} ชั่วคราว",
 "Belongs to {0}. Agents, terminals and commands run on {1} until you bring it back.\n{2}":"เป็นของ {0} เอเจนต์ เทอร์มินัล และคำสั่งจะทำงานบน {1} จนกว่าคุณจะนำกลับ\n{2}",
@@ -1598,5 +1596,17 @@
 "Tokens come from the history Claude Code, Antigravity and Codex keep on each host. Nothing leaves your machines, and a session copied between hosts counts once.":"โทเค็นมาจากประวัติที่ Claude Code, Antigravity และ Codex เก็บไว้ในแต่ละโฮสต์ ไม่มีอะไรออกจากเครื่องของคุณ และเซสชันที่คัดลอกระหว่างโฮสต์จะนับครั้งเดียว",
 "The limits are what each provider measured. A project's share is an estimate: no provider says what a token takes from a limit, so the measured use is divided by the API price of each project's tokens. Use in the providers' own apps counts toward the same limit and ends up in these shares.":"ขีดจำกัดคือค่าที่ผู้ให้บริการแต่ละรายวัดได้ ส่วนของโปรเจกต์เป็นค่าประมาณ: ไม่มีผู้ให้บริการรายใดบอกว่าหนึ่งโทเค็นใช้ขีดจำกัดเท่าไร จึงแบ่งการใช้ที่วัดได้ตามราคา API ของโทเค็นในแต่ละโปรเจกต์ การใช้ในแอปของผู้ให้บริการเองนับรวมในขีดจำกัดเดียวกันและอยู่ในส่วนเหล่านี้ด้วย",
 "The idev command here is older than this extension. Run idev deploy once.":"คำสั่ง idev ที่นี่เก่ากว่าส่วนขยายนี้ ให้รัน idev deploy หนึ่งครั้ง",
-"{0} weekly used":"{0}: ใช้ไปในสัปดาห์นี้"
+"{0} weekly used":"{0}: ใช้ไปในสัปดาห์นี้",
+"click to clean up":"คลิกเพื่อเก็บกวาด",
+"{0} is complete on {1}. What it left on {2} could not be cleaned up yet.":"{0} อยู่ครบถ้วนบน {1} แล้ว แต่ยังเก็บกวาดสิ่งที่เหลือบน {2} ไม่ได้",
+"Move {0} to Which Host?":"ย้าย {0} ไปโฮสต์ไหน",
+"It will live there from now on":"ต่อจากนี้โปรเจกต์จะอยู่ที่นั่น",
+"Move to {0}":"ย้ายไป {0}",
+"Moving {0} to {1}…":"กำลังย้าย {0} ไป {1}…",
+"Move {0} to {1} for good?":"ย้าย {0} ไป {1} อย่างถาวรหรือไม่",
+"It will be in {0} on {1}. Files, Git history, sessions and tasks go along, also files outside Git such as .env.":"โปรเจกต์จะอยู่ที่ {0} บน {1} ไฟล์ ประวัติ Git เซสชัน และงานจะไปด้วย รวมถึงไฟล์นอก Git เช่น .env",
+"Once everything there is compared by checksum, the old folder on {0} goes to the Trash.":"เมื่อเทียบทุกอย่างที่นั่นด้วย checksum แล้ว โฟลเดอร์เดิมบน {0} จะไปอยู่ในถังขยะ",
+"Move Anyway":"ย้ายต่อไป",
+"{0} is still in use on {1}":"{0} ยังถูกใช้งานอยู่บน {1}",
+"Nothing was moved yet. Stop these first. If you move anyway, they are not stopped, but the folder they work in is gone.":"ยังไม่มีการย้ายใด ๆ โปรดหยุดสิ่งเหล่านี้ก่อน ถ้ายังย้ายต่อ สิ่งเหล่านี้จะไม่ถูกหยุด แต่โฟลเดอร์ที่ใช้งานอยู่จะหายไป"
 }

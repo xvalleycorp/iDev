@@ -46,6 +46,7 @@
   "cmd.addProject": "Add Project",
   "cmd.attach": "Add to iDev",
   "cmd.detach": "Take Out of iDev (Keep Files)",
+  "cmd.moveProject": "Move to Another Host…",
   "cmd.lend": "Work on Another Host for a While…",
   "cmd.bringBack": "Bring Back from the Other Host",
   "cmd.cleanUpLent": "Delete the Temporary Copy",

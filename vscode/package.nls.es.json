@@ -46,6 +46,7 @@
   "cmd.addProject": "Agregar proyecto",
   "cmd.attach": "Agregar a iDev",
   "cmd.detach": "Quitar de iDev (conservar archivos)",
+  "cmd.moveProject": "Trasladar a otro equipo…",
   "cmd.lend": "Trabajar en otro equipo por un tiempo…",
   "cmd.bringBack": "Traer de vuelta del otro equipo",
   "cmd.cleanUpLent": "Eliminar la copia temporal",
