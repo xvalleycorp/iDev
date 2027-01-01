@@ -492,6 +492,12 @@ def judges(cwd: Path, base: str, old: str) -> list[str]:
     return [n for n in names if JUDGES.search(n) and subprocess.run(["git", "cat-file", "-e", f"{base}:{n}"], cwd=cwd, capture_output=True).returncode == 0]
 
 
+# Công cụ dựng nói rõ gói chưa có trên máy và nó không tải được. pip không có ở đây: nó báo y như khi mã đòi một bản không tồn tại.
+ABSENT = re.compile(r"^\[ERROR\].*(?:in offline mode and the artifact .* has not been downloaded|Could not transfer artifact .*(?:Unknown host|nodename nor servname|Name or service not known))"
+                    r"|No cached version of \S+ available for offline mode|^note: offline mode \(via `--offline`\)|Could not resolve host: (?:index|static)\.crates\.io"
+                    r"|^npm (?:error|ERR!) code (?:ENOTCACHED|ENOTFOUND)|dial tcp: lookup proxy\.golang\.org", re.M)
+
+
 def hopeless(d: Path, rc: int) -> str:
     """Lỗi chắc chắn không nằm ở mã, giao cho agent sửa chỉ tốn token."""
     log = (d / "check.log").read_text(errors="replace")
@@ -499,6 +505,8 @@ def hopeless(d: Path, rc: int) -> str:
         return "the sandbox cannot run it"
     if "No space left on device" in log:
         return "the disk is full"
+    if ABSENT.search(re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", log)) and not re.search(r"There (?:are test failures|were failing tests)|COMPILATION ERROR", log):
+        return "packages are missing on this host and could not be downloaded, so the code was not tried. Get them once outside iDev, then check again"
     return "a command is missing on this host or in the worktree" if rc in (126, 127) else ""
 
 
@@ -519,13 +527,40 @@ def take_over(d: Path, info: dict, error: str, new: dict) -> str:
             f"see them with `git diff {info['base'][:12]} HEAD`. Keep what is right and redo what is not.\n\n" + ask_fix(d, info, error, new))
 
 
+SPENT = re.compile(r"quota (?:reached|exceeded|exhausted)|exceeded your .{0,40}quota|hit your .{0,20}limit|usage limit|(?:session|weekly|hour) limit reached", re.I)
+
+
+def instead(info: dict, error: str) -> str:
+    """Agent hết lượt dùng thì nói luôn bên kia làm thay được không, bằng đúng lệnh cần gõ. Việc soát chéo thì không: bên kia chính là bên viết."""
+    other = next(x for x in AGENTS if x != info["agent"])
+    if not SPENT.search(error) or info["kind"] in ("doubt", "refute") or not shutil.which(other):
+        return error
+    name, kind, root, cmd = shlex.quote(Path(info["root"]).name), info["kind"], Path(info["root"]), ""
+    items = info.get("items") or [c["plan"] for c in info.get("claims", [])]
+    if kind in ("loophole", "weigh", "challenge"):
+        ref = of_item(plans.load(root), items[0]) if len(items) == 1 else ""
+        cmd = f"idev plan {name} {'loopholes' if kind == 'loophole' else kind} {other}" + (f" {shlex.quote(ref)}" if ref else "")
+    elif kind == "draft":
+        cmd = f"idev plan {name} draft {shlex.quote(info['spec'])} {other}"
+    elif kind == "review":
+        of = BASE / "tasks" / root.name / info["about"]
+        if not (of / "task.json").exists() or load(of)["agent"] == other:
+            return error
+        cmd = f"idev review {name} {other} {info['about']}"
+    elif kind == "ask":
+        cmd = f'idev ask {name} {other} "..."'
+    elif kind == "task":
+        cmd = f"idev task {name} {other} " + (f"--plan {shlex.quote(info['plan']['file'] + '#' + info['plan']['key'])} " if info.get("plan") else "") + '"..."'
+    return f"{error.rstrip()}\n{NAMES[other]} can do this instead" + (f": {cmd}" if cmd else "")
+
+
 def run(d: Path):
     """Agent làm, idev kiểm; kiểm hỏng thì gửi lỗi lại, tối đa info["fix"] lần, rồi để chủ quyết. Model do iDev chọn thì mỗi lần hỏng lên một bậc."""
     info, env = begin(d, fixed=0)
     cwd, until, new, failed = Path(info["cwd"]), time.time() + MOST_S, {}, ""
     while True:
         old = git(cwd, "rev-parse", "HEAD", check=False) if info["write"] else ""
-        error = work(d, info, env, until - time.time())
+        error = instead(info, work(d, info, env, until - time.time()))
         if info["write"]:  # so theo từng lượt, vì `idev check` có thể đã đưa test mới của dự án vào nhánh
             info = save(d, judges=sorted({*info.get("judges", []), *judges(cwd, info["base"], old)}))
         if info["kind"] == "review":
@@ -1606,10 +1641,21 @@ def unprobed(i: dict) -> bool:
     return i["state"] in ("todo", "doing", "asked") and not any(not t.get("merged") for t in i["tasks"]) and bool(i["must"]) and not i["probed"]
 
 
+def aim(project: Path, *said: str) -> tuple[str, str]:
+    """(agent, mục hay tệp plan), gõ theo thứ tự nào cũng được. Từ nào không hiểu thì nói, không lặng lẽ bỏ qua rồi chạy bằng agent khác."""
+    files = {b["file"] for b in plans.load(project)}
+    words = [w for x in said for w in ([x] if "#" in x or x in files else x.split())]
+    agents, rest = [w for w in words if w in AGENTS], [w for w in words if w not in AGENTS]
+    if len(agents) > 1 or len(rest) > 1:
+        raise plans.Wrong(f"one agent ({' or '.join(AGENTS)}) and one plan file or item at most, not: {' '.join(words)}")
+    if rest and "#" not in rest[0] and rest[0] not in files:
+        raise plans.Wrong(f"{rest[0]} is neither an agent ({' or '.join(AGENTS)}) nor a plan file")
+    return (agents or [""])[0], (rest or [""])[0]
+
+
 def loopholes(project: Path, agent: str = "", scope: str = "") -> Path:
     """Nhờ một AI tìm kết quả sai mà vẫn đạt điều kiện, trước khi giao việc. Không chỉ mục nào thì lấy những mục sắp làm chưa ai soát."""
-    if agent and agent not in AGENTS:
-        agent, scope = "", agent
+    agent, scope = aim(project, agent, scope)
     all_ = [i for b in overview(project)["books"] for i in b["items"]]
     pick, n = [], 0
     for i in ([i for i in all_ if i["ref"] == scope and i["kind"] == "box"] if "#" in scope else [i for i in all_ if unprobed(i) and (not scope or i["ref"].startswith(scope + "#"))]):
@@ -1655,8 +1701,7 @@ def decide(project: Path, d: Path, info: dict, which: str, keep: bool) -> str:
 
 def weigh(project: Path, agent: str = "", scope: str = "") -> Path:
     """Nhờ một AI không viết phần đó đọc các test sau lệnh kiểm đang đạt, xem chúng thử tới đâu. Không chỉ mục nào thì lấy những mục chưa ai xếp."""
-    if agent and agent not in AGENTS:
-        agent, scope = "", agent
+    agent, scope = aim(project, agent, scope)
     o, all_ = overview(project), records(project)
     pick, n = [], 0
     for i in (i for b in o["books"] for i in b["items"] if (i["ref"] == scope if "#" in scope else weights.unweighed(i) and (not scope or b["file"] == scope)) and weights.asks(i)):
@@ -1699,8 +1744,7 @@ def unwanted(d: Path, info: dict, which: str, keep: bool) -> str:
 
 def challenge(project: Path, agent: str = "", scope: str = "") -> Path:
     """Nhờ một AI không viết phần đó tìm cách bác bỏ các mục đã xong. Nó nhận đúng những gì chủ thấy, trừ lời tự khen của bên viết."""
-    if agent and agent not in AGENTS:
-        agent, scope = "", agent
+    agent, scope = aim(project, agent, scope)
     o = overview(project)
     rank = {"broken": 0, "holds": 1, "merged": 1, "stale": 1, "open": 1, "disputed": 1, "claimed": 2}
     pick = [i for b in o["books"] for i in b["items"] if i["state"] in rank and (not scope or i["ref"] == scope or b["file"] == scope)]

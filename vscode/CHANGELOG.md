@@ -7,6 +7,11 @@ All notable changes to the **iDev** VS Code extension are documented in this fil
 ### Added
 - **Work on another host for a while.** When a project's host is overloaded and another one is idle, right-click the project and choose **Work on Another Host for a While…**. It still belongs to its own host and stays there in the list, but agents, terminals and commands run on the other one, and open sessions continue there. **Bring Back** takes everything home, compares checksums and then deletes the copy on the other host. Also `idev lend PROJECT HOST` and `idev back PROJECT`. Hosts need `idev deploy` once.
 
+### Fixed
+- **Packages missing on a host no longer look like broken code.** A check that stops because Maven, Gradle, Cargo, npm or Go cannot download what it needs now says “could not tell” and why. Until now the plan item was shown as broken. The agent is no longer asked to fix it either.
+- `idev plan PROJECT loopholes`, `weigh` and `challenge` take the agent before or after the plan item. An agent named after the item used to be ignored without a word, and another one did the work. A word iDev does not know is now an error.
+- When an agent has no quota left, iDev shows the command that gives the same work to the other one. It does not do so where that one would review its own work.
+
 ## [0.13.0] - 2027-01-01
 
 ### Added

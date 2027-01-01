@@ -445,6 +445,39 @@ sh("echo '# x' >> src/han.py; git add .; git commit -qm han"); check("its own co
 check("a check that has to run again is not weighed", item("L2")["state"] == "stale" and not item("L2")["weigh"], item("L2")["state"])
 idev("plan", "prove", F + "#L1"); check("proving it again does not bring back what was said about older code", item("L1")["weigh"] and item("L1")["weighed"] is None and look()["strength"]["left"] >= 1, item("L1")["weighed"])
 c = idev("plan", "weigh", "docs/plans/holes.md#H2"); check("without a passing check there is nothing to weigh", c[0] == 1 and "Prove it first" in c[2], c)
+# ---- máy thiếu gói, gõ ngược thứ tự, agent hết lượt
+MISS = {"maven, offline": "[ERROR] Non-resolvable import POM: The following artifacts could not be resolved: io.grpc:grpc-bom:pom:1.84.2 (absent): Cannot access central (https://repo.maven.apache.org/maven2) in offline mode and the artifact io.grpc:grpc-bom:pom:1.84.2 has not been downloaded from it before. @ line 249, column 19",
+        "maven, no network": "[ERROR] Non-resolvable import POM: The following artifacts could not be resolved: a:b:pom:1 (absent): Could not transfer artifact a:b:pom:1 from/to central (https://repo.maven.apache.org/maven2): repo.maven.apache.org: nodename nor servname provided, or not known @ line 249, column 19",
+        "gradle": "      > No cached version of com.google.code.gson:gson:2.10.1 available for offline mode.",
+        "cargo, offline": "error: no matching package named `itoa` found\nnote: offline mode (via `--offline`) can sometimes cause surprising resolution failures",
+        "cargo, no network": "  [6] Couldn't resolve host name (Could not resolve host: index.crates.io)",
+        "npm, offline": "npm error code ENOTCACHED", "npm, no network": "npm error code ENOTFOUND",
+        "go": 'm.go:2:8: golang.org/x/text@v0.14.0: Get "https://proxy.golang.org/x": dial tcp: lookup proxy.golang.org: no such host'}
+log_ = home / "log"; log_.mkdir()
+def why_(text): (log_ / "check.log").write_text("building\n" + text + "\n"); return a.hopeless(log_, 1)
+check("missing packages are told from broken code, for each tool", all("packages are missing" in why_(t) for t in MISS.values()), [k for k, t in MISS.items() if not why_(t)])
+code_ = ["[ERROR] There are test failures.\n" + MISS["maven, offline"], "[ERROR] COMPILATION ERROR :\n" + MISS["maven, offline"], "[WARNING] in offline mode and the artifact x has not been downloaded", "expected 200: getaddrinfo ENOTFOUND db.local", "ERROR: No matching distribution found for six==9.9", "AssertionError"]
+check("a failure of the code stays one", not any(why_(t) for t in code_), [t for t in code_ if why_(t)])
+L1 = F + "#L1"; (p / "miss.txt").write_text(MISS["maven, offline"] + "\n"); sh("git add .; git commit -qm miss")
+c = idev("plan", "prove", L1, "cat miss.txt; exit 1"); check("a host without the packages cannot tell, which is not a failure", c[0] == 1 and "could not tell" in c[1] and "packages are missing" in c[1] and "FAILS" not in c[1] and item("L1")["state"] != "broken", (c, item("L1")["state"]))
+idev("plan", "prove", L1); FEW = "CONDITION 1: FEW - rút 3\nAT 1: src/han.py:6"
+turns(["true", FEW]); c = idev("plan", "weigh", L1, "claude"); check("the agent may come after the item", c[0] == 0 and got()[0][0] == "claude", (c, got()))
+turns(["true", "CONDITION 1: TIGHT\nCONDITION 2: TIGHT\nCONDITION 3: TIGHT"]); c = idev("plan", "loopholes", H + "H1", "claude"); check("for loopholes too", c[0] == 0 and got()[0][0] == "claude", (c, got()))
+turns(["true", "CLAIM 1: UNPROVEN - chưa rõ"]); c = idev("plan", "challenge", L1, "claude"); check("and for a challenge", c[0] == 0 and got()[0][0] == "claude", (c, got()))
+turns(); c = [idev("plan", do, *x) for do in ("weigh", "loopholes", "challenge") for x in ((L1, "cluade"), ("cluade",), ("claude", "agy"), (F, "docs/plans/holes.md"))]
+check("a word it does not know is said, and no agent is started", all(x[0] == 1 and ("neither an agent" in x[2] or "at most" in x[2]) for x in c) and got() == [], c)
+OUT = "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 49h29m50s."
+def spent_(who, said=OUT):  # agent thật trả lỗi này thay cho lời đáp
+    f = home / ".local/bin" / who; old = f.read_text(); f.write_text("#!/usr/bin/env python3\nprint(" + repr(json.dumps({"status": "ERROR", "error": said, "is_error": True, "result": said, "subtype": "success"})) + ")\n"); return lambda: f.write_text(old)
+back = spent_("agy")
+c = idev("plan", "weigh", L1); check("an agent without quota left: the command for the other one", c[0] == 1 and "Resets in 49h" in c[2] and f"Claude Code can do this instead: idev plan nhap weigh claude '{L1}'" in c[2], c)
+c = idev("plan", "loopholes", "agy", H + "H1"); check("for loopholes", f"idev plan nhap loopholes claude '{H}H1'" in c[2], c)
+c = idev("plan", "challenge", "agy", L1); check("for a challenge", f"idev plan nhap challenge claude '{L1}'" in c[2], c)
+c = idev("ask", "agy", text="?"); check("for a question", 'idev ask nhap claude "..."' in c[2], c)
+turns(["echo 2 > src/khac.js", "xong"]); by = idev("task", "claude", text="sửa")[1]; c = idev("review", "agy", by); check("but the writer is not proposed as the reviewer", c[0] == 1 and "Resets in" in c[2] and "instead" not in c[2], c)
+c = idev("task", "agy", "--plan", L1); t_ = a.load(a.find(p, c[1])); check("for a task, with its plan item", t_["state"] == "failed" and f"idev task nhap claude --plan '{L1}'" in t_["error"], (c, t_["error"]))
+back(); back = spent_("claude", "You've hit your limit · resets 3am"); c = idev("ask", "claude", text="?"); check("the same the other way round", 'Antigravity can do this instead: idev ask nhap agy "..."' in c[2], c)
+back(); back = spent_("agy", "the model is overloaded"); c = idev("ask", "agy", text="?"); check("any other error stays as it is", "overloaded" in c[2] and "instead" not in c[2], c); back()
 late = [f.name for f in [Path(at), *Path(at).parent.glob("idev_*.py")] if "\nfrom __future__ import annotations\n" not in f.read_text()]
 check("every part also starts on Python 3.9, which macOS comes with", not late, late)
 shutil.rmtree(home, ignore_errors=True)
