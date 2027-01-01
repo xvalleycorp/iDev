@@ -2,7 +2,7 @@
 
 All notable changes to the **iDev** VS Code extension are documented in this file.
 
-## [Unreleased]
+## [0.14.1] - 2027-01-01
 
 ### Fixed
 - **Open Project no longer insists on Microsoft's Remote - SSH extension.** Any extension that opens SSH hosts will do, such as the one Antigravity IDE brings along. Antigravity IDE 2.9.0 itself can only open folders on Linux hosts: Google offers no server for macOS.
