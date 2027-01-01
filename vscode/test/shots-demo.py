@@ -68,6 +68,11 @@ FINDINGS = [find("payments-api", "build-server", 4.1, "3 sessions ran past 150k 
 COST = {"at": NOW, "days": 7, "google": "Google AI Pro", "hosts": [{"name": n, "tier": "Max 5x"} for n, *_ in HOSTS], "cells": CELLS, "since": NOW - 6 * D, "weeks": 1, "past": 0, "full": False, "guess": False, "off": [], "priced": "December 2026", "sessions": SESSIONS, "findings": FINDINGS,
         "projects": [{"host": h, "name": p, "tokens": (t := sum(sum(c[7:10]) for c in CELLS if c[1] == p)), "plan": round(46 * t / total, 1), "past": 0, "cost": 1} for p, (h, _) in USE.items()],
         "limits": [{"tier": "Max 5x", "kind": "weekly", "scope": "", "resets": NOW + 3 * D + 5 * H, "from": NOW - 3.8 * D, "to": NOW - 120, "pct": 46, "pace": 85}, {"tier": "Max 5x", "kind": "session", "scope": "", "resets": NOW + 2 * H + 900, "from": NOW - 2.7 * H, "to": NOW - 120, "pct": 71, "pace": None}]}
+extra = lambda kind, name, source, tokens, last=None, parts=(), uses=0: {"id": f"{kind}/{name}", "kind": kind, "name": name, "source": source, "off": False, "here": False, "tokens": tokens, "sessions": 34, "share": 0, "parts": list(parts), "uses": uses, "last": NOW - last * D if last is not None else 0, "suggest": last is None}
+EXTRAS = {"days": 30, "sessions": 34, "enough": True, "opens": 31400, "items": [
+    extra("plugin", "design-tools@design", "plugin", 2650, None, [f"s{n}" for n in range(9)]), extra("mcp", "claude.ai Calendar", "mcp", 1840), extra("plugin", "postgres@postgres", "plugin", 1120, 1, ["query", "schema"], 41),
+    extra("mcp", "issue-tracker", "mcp", 960, 0, uses=63), extra("skill", "anthropic-skills:pptx", "account", 410), extra("skill", "anthropic-skills:xlsx", "account", 390), extra("skill", "anthropic-skills:docx", "account", 340), extra("skill", "release-notes", "user", 250)], "share": 0.023}
+EXTRAS["tokens"] = sum(x["tokens"] for x in EXTRAS["items"] if x["suggest"])
 pool = lambda name, kind, left, resets: {"pool": name, "kind": kind, "remaining": left, "used": 100 - left, "resets": NOW + resets, "resets_text": ""}
 QUOTA = {"at": NOW, "agy": [pool("Gemini models", "weekly", 78, 4 * D), pool("Gemini models", "five_hour", 92, 3 * H), pool("Claude and GPT models", "weekly", 59, 4 * D), pool("Claude and GPT models", "five_hour", 84, 3 * H)]}
 
@@ -115,7 +120,7 @@ CLAIMS = [
 SHOW = {**mine(TASKS, "build-server")[0], "title": "7 finished items, checked against today's code", "file": "docs/ROADMAP.md", "check": "", "turn_list": [], "parsed": {"rows": CLAIMS, "gaps": ["No plan item covers what happens when the payment provider is down."]}}
 
 LOAD = {n: {"state": "ok", "free": i["memFree"], "swap": i["swapUsedGB"], "moving": 0} for n, _, i in HOSTS}
-DATA = {"status": STATUS, "cost": COST, "quota": QUOTA, "open": OPEN, "context": CONTEXT, "show": SHOW, "load": LOAD, "chats": {n: mine(CHATS, n) for n, *_ in HOSTS},
+DATA = {"status": STATUS, "cost": COST, "quota": QUOTA, "open": OPEN, "context": CONTEXT, "show": SHOW, "extras": EXTRAS, "load": LOAD, "chats": {n: mine(CHATS, n) for n, *_ in HOSTS},
         "ports": {"laptop": [{"port": 5173, "path": "/work/docs-site", "pid": 1, "inner": False, "app": "vite"}]}}
 
 root = Path(sys.argv[1]).resolve(); root.mkdir(parents=True)
@@ -187,7 +192,7 @@ turns(["true", "The spec does not name a format.\nQUESTION: Should the report be
 import json, os, subprocess, sys
 a, data = sys.argv[1:], json.load(open({str(root / "data.json")!r}))
 put = lambda x: print(json.dumps(x, ensure_ascii=False), flush=True)
-if a[0] in ("status", "cost", "show"): put(data[a[0]])
+if a[0] in ("status", "cost", "show", "extras"): put(data[a[0]])
 elif a[0] == "hub":
     h = a[2]; put({{"ev": "hello"}}); put({{"ev": "accounts", "accounts": {{"claude": {{"in": True, "who": "team"}}, "agy": {{"in": True, "who": "team"}}}}}})
     put({{"ev": "load", **data["load"][h]}}); put({{"ev": "chats", "chats": data["chats"][h]}}); put({{"ev": "ports", "ports": [{{**p, "inner": False}} for p in data["ports"].get(h, [])]}})

@@ -21,6 +21,8 @@ Four words come up everywhere:
 
 The extension reaches other hosts over your own SSH connections. There is no iDev server in between and no iDev account.
 
+Worried about what agents cost? Go straight to [Token optimisation](#token-optimisation).
+
 ## Before you start
 
 On the computer you sit at:
@@ -173,14 +175,9 @@ Two sessions in one project change the same files. For work that should stay apa
 - Start a message with `/claude`, `/agy` or `/codex` to send just that one to another agent.
 - With **Hybrid: ON**, iDev moves to another installed agent when the current one reaches its limit or is signed out.
 
-### Keep the context small
+### Watch the context
 
-The ring shows how full the context is. Click it to see what takes the space: system, memory files, messages, tools. There you can compact now, with a note on what to keep, and choose when AutoCompact starts, for the host or for this session only.
-
-- **Claude Code** reads the whole session again at every step, so a long session makes each step cost more. iDev sets a size, 200k tokens at first, and Claude Code sums the session up shortly before it, even in the middle of a turn. Smaller costs less, larger keeps more detail. The ring counts against this size. A size you choose for the host also goes into Claude Code's own settings there, so sessions in a terminal follow it. Until you choose one, iDev uses its size in its own sessions only.
-- **Antigravity and Codex** start at a percentage of the model's context.
-- **Continue in New Session** opens a session with the same agent, model and mode. A short summary goes along with your first message: how the old session began, its last exchanges and the files it changed. iDev takes it from the history and asks no AI. The old session stays as it is.
-- When you come back to a Claude Code session of 100k tokens or more after over an hour, iDev suggests a new one, because Claude has to load everything again. Turn it off with `idev.suggestModel`.
+The ring shows how full the context is. Click it to see what takes the space: system, memory files, messages, tools. There you can compact now, with a note on what to keep, choose when AutoCompact starts, for the host or for this session only, or go on with **Continue in New Session**. Smaller sessions cost less: see [Keep sessions small](#keep-sessions-small).
 
 ### After a restart or a lost connection
 
@@ -197,6 +194,8 @@ A task gives an agent its own copy of the code on the branch `idev/<id>`. Your w
 3. Look at **Show Diff**, and choose **Review with Other Agent** for a second opinion.
 4. **Reply** to ask for changes, or **Merge Branch**. **Clean Up Task** removes what is left.
 
+iDev starts a task with a check on a cheaper model and moves up only when the check fails: see [Which model does the work](#which-model-does-the-work).
+
 The same on the command line:
 
 ```sh
@@ -207,6 +206,33 @@ idev show my-app $id
 idev review my-app agy $id
 idev merge my-app $id && idev drop my-app $id
 ```
+
+### What stops a merge
+
+- The check failed, never ran, or ran on older code. **Check Again on Newest Code** brings in the project's newest commits first.
+- The agent changed or deleted an existing test or build file. You see which one and decide.
+- The task touches a path you marked as high risk, and the other agent has not passed exactly this version.
+
+**Merge Anyway** is possible; the reason stays on record.
+
+### Checks that prove nothing
+
+After a check passes, iDev removes the change and runs the check again. If it still passes, it says nothing about the change, and iDev tells you so. To test your whole safety net, `idev drill` plants a small flaw in a scratch copy and shows whether the check or the review notices.
+
+Tasks start from the last commit. Commit first if the task needs your latest changes.
+
+## Token optimisation
+
+An agent reads its whole session again at every step. What a piece of work costs therefore depends less on your question than on three things: which model does it, how long the session has grown, and what every session loads before you type a word. iDev works on all three, and shows you the result in the unit you pay in.
+
+| Where tokens go | What iDev does | What you can do |
+|---|---|---|
+| A large model does simple work | Starts each job on a model that suits it, and moves up only when a check fails | Give tasks a [check](#background-tasks) that means something |
+| Long sessions, read again at every step | Has Claude Code sum a session up before 200k tokens, and offers a new session when that is cheaper | Start a new session for the next piece of work |
+| Skills, plugins and MCP servers nobody uses | Lists them for each project, with their size and last use | Turn them off for that project with one click |
+| You cannot see where it goes | Shows use for each project, model and session, and where it brought nothing | Look at **Where to use less** in [Cost](#costs-and-quotas) once a week |
+
+The model choice, the session size in tokens and the list of skills and plugins are for Claude Code. Antigravity and Codex have AutoCompact and Continue in New Session.
 
 ### Which model does the work
 
@@ -226,19 +252,30 @@ When a check fails, the task goes on with more effort in the same session. If it
 
 In a chat, iDev may suggest a model before your first message. It does not suggest one later, because another model has to read the whole conversation again.
 
-### What stops a merge
+### Keep sessions small
 
-- The check failed, never ran, or ran on older code. **Check Again on Newest Code** brings in the project's newest commits first.
-- The agent changed or deleted an existing test or build file. You see which one and decide.
-- The task touches a path you marked as high risk, and the other agent has not passed exactly this version.
+- **Claude Code** reads the whole session again at every step, so a long session makes each step cost more. iDev sets a size, 200k tokens at first, and Claude Code sums the session up shortly before it, even in the middle of a turn. Smaller costs less, larger keeps more detail. The ring counts against this size. A size you choose for the host also goes into Claude Code's own settings there, so sessions in a terminal follow it. Until you choose one, iDev uses its size in its own sessions only.
+- **Antigravity and Codex** start at a percentage of the model's context.
+- **Continue in New Session** opens a session with the same agent, model and mode. A short summary goes along with your first message: how the old session began, its last exchanges and the files it changed. iDev takes it from the history and asks no AI. The old session stays as it is.
+- When you come back to a Claude Code session of 100k tokens or more after over an hour, iDev suggests a new one, because Claude has to load everything again. Turn it off with `idev.suggestModel`.
 
-**Merge Anyway** is possible; the reason stays on record.
+### What sessions open with
 
-### Checks that prove nothing
+Claude Code loads the names and descriptions of every skill, plugin and MCP server into each session, and reads them again at every step. Open **Cost** and pick a project: **What sessions open with** lists how much each one takes and when it was last used here.
 
-After a check passes, iDev removes the change and runs the check again. If it still passes, it says nothing about the change, and iDev tells you so. To test your whole safety net, `idev drill` plants a small flaw in a scratch copy and shows whether the check or the review notices.
+![What sessions open with: skills, plugins and MCP servers, their size and last use](images/shot-tokens.webp)
 
-Tasks start from the last commit. Commit first if the task needs your latest changes.
+**Turn Off What Is Not Used** switches off what nobody used in this project for 30 days, or untick single ones. It is written to `.claude/settings.local.json` in the project, which stays out of Git: other projects keep everything, and nothing is uninstalled. A skill that is off still starts when you type `/` and its name; a plugin or MCP server that is off is gone here until you tick it again. Claude Code calls a connector that is off this way "blocked by enterprise policy"; that is only this setting. What comes with Claude Code or belongs to the project is listed but never proposed. On the command line: `idev extras my-app`.
+
+### What to expect
+
+Small sessions and a light start save a few percent each, not half. These are figures from our own projects, yours will differ:
+
+- **Skills and plugins:** in a trial with the settings of one project, a new session opened with 24.9k tokens instead of 32.9k, 24% less. Over everything a project uses, we estimate 2 to 4%.
+- **Session size:** summing up before 200k tokens saves an estimated 1 to 5% of what a project uses.
+- **Model:** we have no figure yet. A token costs half as much with Sonnet as with Opus, at the list prices of December 2026. Whether a job ends up cheaper depends on how often the first try passes. `idev models my-app` shows the price of each finished job, so you can see it for your own work.
+
+The rest is in your hands: with a clear brief and a good check, more work is right the first time and not paid for twice.
 
 ## Plans with evidence
 
@@ -337,7 +374,7 @@ Open **Cost** with the chart icon, or run `idev cost`. iDev counts in the unit y
 
 **Where to use less** points at use that brought nothing: sessions that grew too long, sessions picked up after the cache expired, heavy rule files. The amounts are upper estimates and overlap, so do not add them up.
 
-**What sessions open with** shows up when you pick a project. Claude Code loads the names and descriptions of every skill, plugin and MCP server into each session, and reads them again at every step. The list shows how much each one takes and when it was last used here. **Turn Off What Is Not Used** switches off what nobody used in this project for 30 days, or untick single ones. It is written to `.claude/settings.local.json` in the project, which stays out of Git: other projects keep everything, and nothing is uninstalled. A skill that is off still starts when you type `/` and its name; a plugin or MCP server that is off is gone here until you tick it again. Claude Code calls a connector that is off this way "blocked by enterprise policy"; that is only this setting. What comes with Claude Code or belongs to the project is listed but never proposed. Expect a few percent, not half. Antigravity is not covered.
+To bring these numbers down, see [Token optimisation](#token-optimisation).
 
 Every host reads its own history. Only numbers and session titles are used, and nothing leaves your machines.
 

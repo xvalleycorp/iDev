@@ -24,6 +24,21 @@ Gồm lệnh `idev`, dịch vụ `idev-hub` chạy trên từng máy, và extens
 
 Hướng dẫn cho agent ở mọi dự án: [AGENTS.md](AGENTS.md). `idev deploy` chép nó tới từng máy và ghi một đoạn trỏ tới nó vào `~/.claude/CLAUDE.md` và `~/.gemini/GEMINI.md`. Muốn dùng lời riêng thì đặt `local/AGENTS.md` và `local/pointer.md`; thư mục `local/` không vào Git.
 
+## Tối ưu token
+
+Agent đọc lại cả phiên ở mỗi bước, nên phần lớn token nằm ở những gì phiên mang theo, không nằm ở câu hỏi của bạn. iDev có ba cách giảm, và cho bạn xem con số:
+
+| | |
+|---|---|
+| **Việc nào model nấy** | Đọc, tóm tắt và task có lệnh kiểm bắt đầu bằng Sonnet; soát chéo và việc khó hơn dùng Opus. Kiểm hỏng thì task mới chuyển lên model lớn |
+| **Phiên gọn** | Phiên Claude Code được tóm tắt trước mốc 200k token, cỡ này đổi được. **Continue in New Session** mang theo một bản tóm tắt ngắn mà không hỏi AI |
+| **Mở phiên nhẹ** | Xem phiên nào cũng nạp sẵn skill, plugin, MCP server gì, rồi tắt những món không dùng trong dự án đó. Thử với cấu hình của một dự án của chúng tôi, phiên mới mở ra với 24,9 nghìn token thay vì 32,9 nghìn |
+| **Số liệu để tự kiểm** | `idev cost` cho biết token đi đâu, chỗ nào dùng mà không được thêm gì. `idev models` cho biết giá mỗi việc đã xong |
+
+Phiên gọn và mở phiên nhẹ, mỗi cách giảm được vài phần trăm, không phải một nửa. Chọn model giảm được bao nhiêu thì tuỳ việc của bạn. [Cách hoạt động và mức giảm được](docs/guide.vi.md#tối-ưu-token).
+
+![Phiên của một dự án nạp sẵn những gì, xem trong iDev](docs/images/shot-tokens.webp)
+
 ## Quy tắc
 
 - Mỗi dự án chỉ nằm ở **một** máy. `idev` tự tìm máy đó và báo lỗi nếu thấy ở cả hai.

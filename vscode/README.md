@@ -28,19 +28,28 @@ Your agents work on a laptop, a Linux server, a Mac or a Windows PC with WSL2. *
 - **Hybrid Mode (`Hybrid: ON`):** Automatically fails over to another installed agent if the active agent hits a 5-hour/weekly quota limit or auth error.
 - **Native Controls:** Permission mode selector (`Shift+Tab`), model & effort pickers, queued message editing (`↑` arrow to edit last queued item), `@file` mentions, `/` slash commands, and image paste.
 
-### 2. Visual Context Usage & AutoCompact
+### 2. Token Optimisation
+An agent reads its whole session again at every step, so most tokens go to what it carries along. iDev cuts that down:
+- **The right model for each job:** Reading, summing up and tasks with a check start with Sonnet, reviews and harder work with Opus. Only a failed check moves a task up.
+- **Small sessions:** Claude Code sessions are summed up before 200k tokens, at a size you choose (150k to 1M). **Continue in New Session** takes a short summary along, and iDev suggests it when going on with an old session would cost more.
+- **A light start:** See which skills, plugins and MCP servers every session loads and when each was last used. Turn off the unused ones for that project only; nothing is uninstalled.
+- **Numbers you can check:** What each project, model and session used, **Where to use less**, and the price of each finished job.
+
+Small sessions and a light start save a few percent each, not half. What the model choice saves depends on your work. [How it works and what to expect](https://idev.dxa.io.vn/guide#token-optimisation)
+
+### 3. Visual Context Usage & AutoCompact
 - Click the **context ring (`%`)** in any chat input bar to open a Claude-style **Context Usage** popover:
   - **50-cell visual grid (25×2)** showing exact proportions of **System & tools**, **Memory & rules** (`CLAUDE.md`, `AGENTS.md`, `.claude/rules/*.md`), **Messages**, **Tool calls & outputs**, **Thinking**, **Autocompact buffer**, and **Free space**.
   - Expandable list of loaded Memory/Rules files with per-file token estimates.
-  - **AutoCompact configuration** right inside the popover: toggle ON/OFF, drag threshold (`50%–95%`) or pick quick presets (`75% / 80% / 85% / 90%`), and choose scope (**Host default**, synced with `~/.claude/settings.json`, or **This session**).
+  - **AutoCompact** right inside the popover: on or off, a size in tokens for Claude Code or a percentage for Antigravity and Codex, for the host or for this session.
   - **Compact Now** button with an optional focus instruction (`/compact <focus>`).
 
-### 3. iDev Overview Dashboard & AI Quotas
+### 4. iDev Overview Dashboard & AI Quotas
 - **AI Quotas in Hosts & Overview:** Monitor **Claude Code** (5-hour, weekly, model-specific pools + pace) and **Antigravity** (Gemini / Claude / GPT model pools) directly in VS Code without switching to external web pages.
 - **One-Click Account Switching:** Sign in, sign out, or switch Claude/Antigravity accounts on local and remote hosts with automatic OAuth localhost callback forwarding.
 - **Command Center Dashboard (`iDev: Open Overview`):** Aggregates Host Health (Memory, Swap, CPU, GPU, Disk), AI Quotas, **Needs Your Decision** alerts, **AI Usage This Week** (7-day bar chart + top projects), Project Plan completion, and recent Tasks/Challenges.
 
-### 4. Evidence-Based Plans, Specs & Built Specs
+### 5. Evidence-Based Plans, Specs & Built Specs
 - Reads existing Markdown plans in your repos (`docs/ROADMAP.md`, `docs/plans/`, `backlogs/`) — no separate database.
 - **4 dedicated views per project:**
   - **For You:** Only items requiring human judgment (AI-swept closures, open questions, behavior confirmations, finished work).
@@ -48,12 +57,12 @@ Your agents work on a laptop, a Linux server, a Mac or a Windows PC with WSL2. *
   - **Spec:** Tracks spec-to-plan coverage with visual KPIs & progress bars, proposes missing plan items with exact spec quotes, and generates **Built Specs** (`docs/specs/built/`) from code using dual-AI cross-verification (one AI writes, the other tries to refute).
   - **Delivery:** Delivery health KPIs, interactive step-line progress chart over time, waiting-on-you blockers, and customizable Today / Weekly / Client / Handover reports.
 
-### 5. Visual Task, Challenge & Report Decision Views
+### 6. Visual Task, Challenge & Report Decision Views
 - **Isolated Background Tasks:** Agents work in dedicated Git worktrees (`idev/<id>`) with sandboxed `--check` verification and cross-agent review.
 - **Decision-First UI:** Challenge, Plan Sweep, Review, Second Opinion, and Ask results open in structured visual views with KPI cards, severity-sorted claim cards (`Refuted → Unproven → Holds`), clickable `file:line` links, and one-click actions (**Untick in Plan**, **Add to Plan**, **Open in Plan**, **View Diff**, **Review**, **Merge**).
 - **Visual Report Viewer:** Long AI reports (Security/Ops reviews, Cost analyses, Dependency checks) render with a summary KPI bar, collapsible section cards, quick-jump TOC chips, and clickable code links.
 
-### 6. Cost Analytics, Security/Ops Audit & Host Resource Control
+### 7. Cost Analytics, Security/Ops Audit & Host Resource Control
 - **Cost Report (`iDev: Cost`):** Measures real spend by billing unit (% of weekly plan, API USD, tokens) with daily charts, context-load vs cache-reread vs answer breakdown, and concrete waste-reduction findings.
 - **Security & Operations Audit (`iDev: Security and Operations`):** Read-only scan across all hosts and projects for exposed secrets, git hygiene, firewall/FileVault/SSH posture, dependency vulnerabilities, and missing backups — with one-click **Add to Plan** or **Accept for 90 Days**.
 - **Hosts Panel:** Real-time Memory, Swap (`moving` vs `not moving`), CPU, GPU, Disk, external volumes, **Free Up Memory** (safely stops idle agents/caches without touching system services), **Free Up Disk**, and automatic **Localhost Port Forwarding**.

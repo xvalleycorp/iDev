@@ -80,8 +80,8 @@ Bấm dấu **`+`** cạnh dự án (hoặc `Ctrl+Option+N`) để mở một ph
 - **Vòng tròn Context (`%`) & Cấu hình AutoCompact:**
   - Bấm vào vòng tròn `%` để mở bảng **Context Usage** (kiểu `/context` của Claude Code):
     - **Lưới 50 ô màu (25×2):** nhìn ngay tỷ lệ chiếm chỗ của **System & tools**, **Memory & rules** (kèm danh sách từng file `CLAUDE.md`/`AGENTS.md` và số token), **Messages**, **Tool calls & outputs**, **Thinking**, **Autocompact buffer** và **Free space**.
-    - **AutoCompact:** bật/tắt, kéo thanh ngưỡng (`50%–95%`) hoặc bấm nhanh `75% / 80% / 85% / 90%`, chọn phạm vi:
-      - **Host default:** áp dụng cho mọi phiên trên máy và tự đồng bộ với `~/.claude/settings.json`.
+    - **AutoCompact:** bật/tắt, chọn cỡ phiên theo token với Claude Code (`150k` đến `1M`, ban đầu `200k`), theo phần trăm với Antigravity và Codex, rồi chọn phạm vi:
+      - **Host default:** áp dụng cho mọi phiên trên máy, với Claude Code thì đồng bộ với `~/.claude/settings.json`.
       - **This session:** ghi đè riêng cho phiên đang mở.
     - **Compact Now:** có thể gõ thêm ghi chú trọng tâm (ví dụ `giữ lại quyết định về API`) trước khi bấm **Compact Now** để gửi `/compact`.
 - **Chế độ kiểm soát (biểu tượng Khiên):** đổi bằng chuột hoặc `Shift+Tab` (Manual/Default, Accept edits, Plan, Auto, Bypass permissions — chế độ Bypass luôn đòi xác nhận riêng).
@@ -131,6 +131,11 @@ Mở **Plan** dưới mỗi dự án (hoặc chuột phải dự án → **Open 
   - **AI Usage This Week** (biểu đồ cột 7 ngày + top dự án tốn token nhất).
   - Tiến độ **Project Plans** và **Recent Tasks & Challenges**.
 - **Cost Report** (biểu tượng đồ thị): tách rõ 3 đơn vị thanh toán (`%` gói tuần, USD API key, token), biểu đồ theo ngày, tỷ trọng nạp mới / đọc cache / trả lời, và danh sách **Where to use less** (có nút **Add to Plan**).
+- **Tối ưu token:** ba cách giảm. Phiên gọn và mở phiên nhẹ giảm vài phần trăm mỗi cách; chọn model thì tuỳ việc:
+  - **Việc nào model nấy:** iDev tự chọn model theo loại việc, kiểm hỏng mới chuyển lên model lớn. Xem và đổi bằng `idev models DỰ_ÁN`.
+  - **Phiên gọn:** phiên Claude Code được tóm tắt trước mốc 200k token; **Continue in New Session** mở phiên mới kèm bản tóm tắt ngắn.
+  - **Mở phiên nhẹ:** trong trang Cost của một dự án, **What sessions open with** liệt kê skill, plugin, MCP server nạp sẵn; **Turn Off What Is Not Used** tắt những món không dùng, chỉ trong dự án đó.
+  - Chi tiết: [Tối ưu token](https://idev.dxa.io.vn/vi/guide#token-optimisation).
 - **Security and Operations** (biểu tượng khiên): quét chỉ đọc trên mọi máy và mọi dự án, biểu đồ phân bổ mức độ nghiêm trọng theo dự án, kiểm tra phụ thuộc (**Check Dependencies**), đưa vào Plan hoặc **Accept** 90 ngày kèm lý do.
 
 ---

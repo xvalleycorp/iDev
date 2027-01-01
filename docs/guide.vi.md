@@ -21,6 +21,8 @@ Bốn từ gặp ở khắp nơi:
 
 Extension nối tới các máy khác bằng chính kết nối SSH của bạn. Không có máy chủ iDev ở giữa, cũng không có tài khoản iDev.
 
+Bạn lo agent tốn kém? Đọc ngay [Tối ưu token](#tối-ưu-token).
+
 ## Chuẩn bị
 
 Trên máy bạn đang ngồi:
@@ -173,14 +175,9 @@ Hai phiên trong cùng dự án sửa chung một bản mã. Việc cần tách 
 - Mở đầu tin bằng `/claude`, `/agy` hoặc `/codex` để gửi riêng tin đó cho agent khác.
 - Bật **Hybrid: ON** thì iDev tự chuyển sang agent khác đã cài khi agent hiện tại hết hạn mức hoặc bị đăng xuất.
 
-### Giữ context gọn
+### Theo dõi context
 
-Vòng tròn cho biết context đã đầy bao nhiêu. Bấm vào để xem thứ gì chiếm chỗ: hệ thống, tệp ghi nhớ, tin nhắn, công cụ. Ở đó bạn nén ngay được, kèm ghi chú cần giữ lại gì, và chọn lúc nào AutoCompact chạy, cho cả máy hoặc riêng phiên này.
-
-- **Claude Code** đọc lại cả phiên ở mỗi bước, nên phiên càng dài thì mỗi bước càng tốn. iDev đặt sẵn một cỡ, ban đầu là 200k token, và Claude Code tự tóm tắt phiên khi gần tới cỡ đó, kể cả giữa lượt. Nhỏ thì đỡ tốn, lớn thì giữ được nhiều chi tiết hơn. Vòng tròn tính theo cỡ này. Cỡ bạn chọn cho cả máy cũng được ghi vào cấu hình của Claude Code trên máy đó, nên phiên trong terminal cũng theo. Khi bạn chưa chọn, iDev chỉ áp cỡ của nó cho phiên mở trong iDev.
-- **Antigravity và Codex** nén theo phần trăm context của model.
-- **Tiếp tục ở phiên mới** mở một phiên cùng agent, model và chế độ. Một bản tóm tắt ngắn đi kèm tin đầu tiên của bạn: phiên cũ bắt đầu từ việc gì, vài lượt trao đổi cuối và các tệp đã sửa. iDev lấy từ lịch sử, không hỏi AI. Phiên cũ giữ nguyên.
-- Khi bạn quay lại một phiên Claude Code từ 100k token trở lên sau hơn một giờ, iDev gợi ý mở phiên mới, vì Claude phải nạp lại tất cả. Tắt bằng `idev.suggestModel`.
+Vòng tròn cho biết context đã đầy bao nhiêu. Bấm vào để xem thứ gì chiếm chỗ: hệ thống, tệp ghi nhớ, tin nhắn, công cụ. Ở đó bạn nén ngay được, kèm ghi chú cần giữ lại gì, chọn lúc nào AutoCompact chạy, cho cả máy hoặc riêng phiên này, hay làm tiếp bằng **Continue in New Session**. Phiên gọn thì đỡ tốn: xem [Giữ phiên gọn](#giữ-phiên-gọn).
 
 ### Sau khi khởi động lại hoặc rớt mạng
 
@@ -197,6 +194,8 @@ Task cho agent một bản mã riêng trên nhánh `idev/<id>`. Bản bạn đan
 3. Xem **Show Diff**, và chọn **Review with Other Agent** để có ý kiến thứ hai.
 4. **Reply** để yêu cầu sửa, hoặc **Merge Branch** để gộp. **Clean Up Task** dọn phần còn lại.
 
+Task có lệnh kiểm được bắt đầu bằng model rẻ hơn, kiểm hỏng mới chuyển lên model lớn: xem [Việc nào dùng model nào](#việc-nào-dùng-model-nào).
+
 Làm bằng dòng lệnh:
 
 ```sh
@@ -207,6 +206,33 @@ idev show my-app $id
 idev review my-app agy $id
 idev merge my-app $id && idev drop my-app $id
 ```
+
+### Khi nào không gộp được
+
+- Lệnh kiểm hỏng, chưa chạy, hoặc chạy trên mã cũ. **Check Again on Newest Code** đưa commit mới nhất của dự án vào trước rồi kiểm lại.
+- Agent sửa hoặc xoá bài test hay tệp build có sẵn. Bạn thấy đó là tệp nào và tự quyết.
+- Task đụng đường dẫn bạn khai là rủi ro cao mà agent kia chưa soát đạt trên đúng bản này.
+
+Vẫn có thể bấm **Merge Anyway**; lý do được ghi lại.
+
+### Lệnh kiểm không chứng minh được gì
+
+Sau khi kiểm đạt, iDev bỏ phần sửa đi rồi kiểm lại. Vẫn đạt nghĩa là lệnh kiểm không nói lên điều gì về phần sửa, và iDev báo cho bạn. Muốn thử cả khâu kiểm, `idev drill` cài một lỗi nhỏ vào bản nháp rồi xem lệnh kiểm hay lời soát có bắt được không.
+
+Task bắt đầu từ commit cuối. Việc nào cần phần bạn vừa sửa thì commit trước.
+
+## Tối ưu token
+
+Agent đọc lại cả phiên ở mỗi bước. Vì vậy một việc tốn bao nhiêu phụ thuộc vào câu hỏi của bạn thì ít, mà vào ba thứ sau thì nhiều: model nào làm, phiên đã dài tới đâu, và phiên nào cũng nạp sẵn những gì trước khi bạn gõ chữ đầu tiên. iDev lo cả ba, rồi cho bạn xem kết quả theo đúng thứ bạn trả tiền.
+
+| Token đi đâu | iDev làm gì | Bạn làm gì |
+|---|---|---|
+| Model lớn làm việc đơn giản | Bắt đầu mỗi việc bằng model vừa sức, kiểm hỏng mới chuyển lên model lớn | Cho task một [lệnh kiểm](#task-chạy-ngầm) có ý nghĩa |
+| Phiên dài, bước nào cũng đọc lại từ đầu | Cho Claude Code tóm tắt phiên trước mốc 200k token, và gợi ý mở phiên mới khi như vậy rẻ hơn | Sang việc khác thì mở phiên mới |
+| Skill, plugin, MCP server không ai dùng | Liệt kê theo từng dự án, kèm độ nặng và lần dùng cuối | Bấm một nút để tắt chúng trong dự án đó |
+| Không biết token đi đâu | Cho xem mức dùng theo dự án, model, phiên, và chỗ dùng mà không được thêm gì | Mỗi tuần xem **Where to use less** trong [Cost](#chi-phí-và-quota) một lần |
+
+Việc chọn model, cỡ phiên theo token và danh sách skill, plugin chỉ áp dụng cho Claude Code. Antigravity và Codex có AutoCompact và Continue in New Session.
 
 ### Việc nào dùng model nào
 
@@ -226,19 +252,30 @@ Kiểm hỏng thì task làm tiếp với effort cao hơn trong cùng phiên. V�
 
 Trong khung chat, iDev có thể gợi ý model trước tin đầu tiên. Sau đó thì không, vì đổi model là phải đọc lại cả cuộc trò chuyện.
 
-### Khi nào không gộp được
+### Giữ phiên gọn
 
-- Lệnh kiểm hỏng, chưa chạy, hoặc chạy trên mã cũ. **Check Again on Newest Code** đưa commit mới nhất của dự án vào trước rồi kiểm lại.
-- Agent sửa hoặc xoá bài test hay tệp build có sẵn. Bạn thấy đó là tệp nào và tự quyết.
-- Task đụng đường dẫn bạn khai là rủi ro cao mà agent kia chưa soát đạt trên đúng bản này.
+- **Claude Code** đọc lại cả phiên ở mỗi bước, nên phiên càng dài thì mỗi bước càng tốn. iDev đặt sẵn một cỡ, ban đầu là 200k token, và Claude Code tự tóm tắt phiên khi gần tới cỡ đó, kể cả giữa lượt. Nhỏ thì đỡ tốn, lớn thì giữ được nhiều chi tiết hơn. Vòng tròn tính theo cỡ này. Cỡ bạn chọn cho cả máy cũng được ghi vào cấu hình của Claude Code trên máy đó, nên phiên trong terminal cũng theo. Khi bạn chưa chọn, iDev chỉ áp cỡ của nó cho phiên mở trong iDev.
+- **Antigravity và Codex** nén theo phần trăm context của model.
+- **Continue in New Session** mở một phiên cùng agent, model và chế độ. Một bản tóm tắt ngắn đi kèm tin đầu tiên của bạn: phiên cũ bắt đầu từ việc gì, vài lượt trao đổi cuối và các tệp đã sửa. iDev lấy từ lịch sử, không hỏi AI. Phiên cũ giữ nguyên.
+- Khi bạn quay lại một phiên Claude Code từ 100k token trở lên sau hơn một giờ, iDev gợi ý mở phiên mới, vì Claude phải nạp lại tất cả. Tắt bằng `idev.suggestModel`.
 
-Vẫn có thể bấm **Merge Anyway**; lý do được ghi lại.
+### Phiên mới nạp sẵn những gì
 
-### Lệnh kiểm không chứng minh được gì
+Claude Code nạp tên và mô tả của mọi skill, plugin, MCP server vào từng phiên, rồi đọc lại ở mỗi bước. Mở **Cost** rồi chọn một dự án: **What sessions open with** cho biết mỗi món nặng bao nhiêu và được dùng ở đây lần cuối khi nào.
 
-Sau khi kiểm đạt, iDev bỏ phần sửa đi rồi kiểm lại. Vẫn đạt nghĩa là lệnh kiểm không nói lên điều gì về phần sửa, và iDev báo cho bạn. Muốn thử cả khâu kiểm, `idev drill` cài một lỗi nhỏ vào bản nháp rồi xem lệnh kiểm hay lời soát có bắt được không.
+![Phiên mới nạp sẵn những gì: skill, plugin, MCP server, độ nặng và lần dùng cuối](images/shot-tokens.webp)
 
-Task bắt đầu từ commit cuối. Việc nào cần phần bạn vừa sửa thì commit trước.
+**Turn Off What Is Not Used** tắt những món không ai dùng trong dự án này suốt 30 ngày, hoặc bạn bỏ tích từng món. iDev ghi vào `.claude/settings.local.json` của dự án, tệp này không vào Git: dự án khác vẫn còn đủ, và không có gì bị gỡ. Skill đã tắt vẫn chạy khi bạn gõ `/` và tên của nó; plugin hay MCP server đã tắt thì không dùng được ở đây cho đến khi bạn tích lại. Với connector bị tắt kiểu này, Claude Code ghi "blocked by enterprise policy"; đó chỉ là cấu hình này, không phải ai chặn bạn. Đồ đi kèm Claude Code và đồ của chính dự án có trong danh sách nhưng iDev không đề nghị tắt. Dùng dòng lệnh: `idev extras my-app`.
+
+### Giảm được bao nhiêu
+
+Giữ phiên gọn và mở phiên nhẹ, mỗi cách giảm được vài phần trăm, không phải một nửa. Dưới đây là số liệu từ dự án của chúng tôi, của bạn sẽ khác:
+
+- **Skill và plugin:** thử với cấu hình của một dự án, phiên mới mở ra với 24,9 nghìn token thay vì 32,9 nghìn, ít hơn 24%. Tính trên toàn bộ mức dùng của một dự án, chúng tôi ước tính giảm 2 đến 4%.
+- **Cỡ phiên:** tóm tắt trước mốc 200k token giảm ước tính 1 đến 5% mức dùng của một dự án.
+- **Model:** chúng tôi chưa có số đo. Theo giá niêm yết tháng 12/2026, một token của Sonnet rẻ bằng nửa Opus. Cả việc có rẻ hơn hay không còn tuỳ lần đầu làm đúng nhiều hay ít. `idev models my-app` cho biết giá mỗi việc đã xong, để bạn thấy con số của chính mình.
+
+Phần còn lại tuỳ ở bạn: lời giao rõ ràng và lệnh kiểm tốt thì nhiều việc đúng ngay lần đầu hơn, khỏi trả tiền hai lần.
 
 ## Plan có bằng chứng
 
@@ -337,7 +374,7 @@ Mở **Cost** bằng biểu tượng đồ thị, hoặc chạy `idev cost`. iDe
 
 **Where to use less** chỉ ra chỗ dùng mà không được thêm gì: phiên kéo quá dài, phiên mở lại sau khi cache hết hạn, tệp quy tắc quá nặng. Các con số là mức cao nhất có thể và chồng lên nhau, nên đừng cộng lại.
 
-**What sessions open with** (Phiên mới nạp sẵn những gì) hiện ra khi bạn chọn một dự án. Claude Code nạp tên và mô tả của mọi skill, plugin, MCP server vào từng phiên, rồi đọc lại ở mỗi bước. Danh sách cho biết mỗi món nặng bao nhiêu và được dùng ở đây lần cuối khi nào. **Turn Off What Is Not Used** tắt những món không ai dùng trong dự án này suốt 30 ngày, hoặc bạn bỏ tích từng món. iDev ghi vào `.claude/settings.local.json` của dự án, tệp này không vào Git: dự án khác vẫn còn đủ, và không có gì bị gỡ. Skill đã tắt vẫn chạy khi bạn gõ `/` và tên của nó; plugin hay MCP server đã tắt thì không dùng được ở đây cho đến khi bạn tích lại. Với connector bị tắt kiểu này, Claude Code ghi "blocked by enterprise policy"; đó chỉ là cấu hình này, không phải ai chặn bạn. Đồ đi kèm Claude Code và đồ của chính dự án có trong danh sách nhưng iDev không đề nghị tắt. Mức giảm thường là vài phần trăm. Chưa áp dụng cho Antigravity.
+Muốn giảm các con số này, xem [Tối ưu token](#tối-ưu-token).
 
 Mỗi máy tự đọc lịch sử của nó. Chỉ con số và tên phiên được dùng, không có gì rời khỏi máy bạn.
 

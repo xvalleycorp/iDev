@@ -16,6 +16,7 @@ exports.run = async () => {
     const pay = api.hosts().find(h => h.name === 'build-server').info.projects.find(p => p.name === 'payments-api')
     await go('idev.plan', { data: { ...pay, host: 'build-server' } }); await nap(6000); await ask('plan'); say('items', await ask('web:All Items')); await nap(2000); await ask('items')
     await go('idev.cost'); await nap(5000); await ask('cost')
+    say('project', await ask('web:payments-api')); await nap(1500); say('extras', await ask('open:.extras h2')); await nap(800); await ask('tokens')
     say('END ok')
   } catch (e) { say('END', e.stack) }
 }

@@ -23,10 +23,26 @@ There is no iDev server and no telemetry. Agents talk to their own providers, wi
 - **Chat with agents on any host.** Sessions live on the host, so closing the tab, quitting VS Code or losing the network does not stop a turn that runs on another machine.
 - **Hand over work.** `idev task` gives an agent its own Git worktree and branch. A check command decides whether it passed, the other agent reviews, and you merge.
 - **See whether plans still hold.** iDev reads the Markdown plans in your repository and runs their checks against today's code. A tick without evidence is shown as such.
+- **Use fewer tokens.** iDev picks the model for each job, keeps sessions small and turns off what sessions load for nothing. See [below](#token-optimisation).
 - **Know what it costs.** Share of the plan, API dollars and tokens per project, and where to use less.
 - **Look after hosts.** Memory, swap, CPU, GPU, disk, quotas, and a read-only audit of security and operations.
 
 Everything step by step: [the user guide](docs/guide.md).
+
+## Token optimisation
+
+An agent reads its whole session again at every step, so most tokens go to what it carries along, not to your question. iDev cuts that down in three ways, and shows you the numbers:
+
+| | |
+|---|---|
+| **The right model for each job** | Reading, summing up and tasks with a check start with Sonnet, reviews and harder work with Opus. Only a failed check moves a task up |
+| **Small sessions** | Claude Code sessions are summed up before 200k tokens, at a size you can change. **Continue in New Session** takes a short summary along, without asking an AI |
+| **A light start** | See which skills, plugins and MCP servers every session loads, and turn off the unused ones for that project. In a trial with the settings of one of our projects, sessions then opened with 24.9k tokens instead of 32.9k |
+| **Numbers you can check** | `idev cost` shows where tokens went and where they brought nothing. `idev models` shows the price of each finished job |
+
+Small sessions and a light start save a few percent each, not half. What the model choice saves depends on your work. [How it works and what to expect](docs/guide.md#token-optimisation).
+
+![What sessions of a project open with, in iDev](docs/images/shot-tokens.webp)
 
 ## Platforms
 
