@@ -47,6 +47,12 @@ Your agents work on a laptop, a Linux server, a Mac or a Windows PC with WSL2. *
   - **All Items:** Full status breakdown (`Needs you`, `Working`, `Holds`, `Out of date`, `Open goals`, `No evidence`, `To do`) with 4-gate verification indicators (Check, Review, Challenge, Owner).
   - **Spec:** Tracks spec-to-plan coverage with visual KPIs & progress bars, proposes missing plan items with exact spec quotes, and generates **Built Specs** (`docs/specs/built/`) from code using dual-AI cross-verification (one AI writes, the other tries to refute).
   - **Delivery:** Delivery health KPIs, interactive step-line progress chart over time, waiting-on-you blockers, and customizable Today / Weekly / Client / Handover reports.
+- **A strip on every tab** shows where you are in five steps (Describe, Decide, Plan, Agents work, Judge), what to do now and what is still running.
+- **Is the evidence any good?** A check that passes can still miss a mistake, so iDev asks three more questions:
+  - **Find Loopholes**, before work starts: an AI looks for wrong results that your condition or check would let through, and proposes better words.
+  - **Check Again** on one item: plants up to 10 small flaws in a scratch copy of the code and lists those the check missed, with file and line. No AI is used.
+  - **Weigh the Evidence**: an AI reads the tests and tells every case from many, and many from a few examples. Where the evidence is thin, it can propose a better test.
+  - These are findings, not gates, and not a mathematical proof. [How it works](https://idev.dxa.io.vn/guide#check-the-check)
 
 ### 5. Visual Task, Challenge & Report Decision Views
 - **Isolated Background Tasks:** Agents work in dedicated Git worktrees (`idev/<id>`) with sandboxed `--check` verification and cross-agent review.

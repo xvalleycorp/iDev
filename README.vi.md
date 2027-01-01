@@ -122,6 +122,20 @@ iDev đọc plan nằm sẵn trong repo (`docs/ROADMAP.md`, `docs/plans/`, `back
 - **Taken on trust** liệt kê những gì các kết luận đang dựa vào mà không có lệnh kiểm: dòng `tin`, điều mới chỉ có AI đọc mã, lần gộp bất chấp cảnh báo, sandbox tắt.
 - Sau khi kiểm đạt, `idev` bỏ phần sửa đi rồi kiểm lại (nếu lệnh chạy dưới 5 phút). Vẫn đạt thì lệnh kiểm đó không cho thấy phần sửa có tác dụng, và iDev nói ra.
 
+### Bằng chứng có đáng tin không?
+
+Lệnh kiểm đạt vẫn có thể bỏ sót lỗi. iDev hỏi thêm ba câu về các mục trong plan:
+
+| | |
+|---|---|
+| **Trước khi làm:** kết quả sai nào vẫn lọt qua được? | **Find Loopholes** nhờ một AI tìm những kết quả sai mà điều kiện hoặc lệnh kiểm vẫn cho qua, rồi đề xuất câu chữ chặt hơn. Bạn nhận, sửa hay bỏ từng cái |
+| **Khi đã đạt:** có lỗi thì lệnh kiểm có nhận ra không? | **Check Again** ở một mục cài thử tối đa 10 lỗi nhỏ vào bản nháp của mã, từng lỗi một, rồi liệt kê lỗi nào bị lọt, ở tệp nào, dòng nào. Việc này không dùng AI |
+| **Nó đã thực sự thử được bao nhiêu?** | **Weigh the Evidence** nhờ một AI đọc các test rồi cho biết đã thử hết mọi trường hợp, thử nhiều, hay chỉ vài ví dụ. Chỗ nào còn mỏng, nó có thể đề xuất một bài test đi qua mọi trường hợp trong một giới hạn nhỏ |
+
+Đây là nhận xét để bạn xem, không phải cửa chặn: không chặn việc nào, không đổi trạng thái của mục. Lỗi cài thử là những lỗi đơn giản, còn mức mạnh yếu là nhận định của một AI, không phải chứng minh toán học. Không phải cài thêm gì. [Cách hoạt động](docs/guide.vi.md#kiểm-chính-lệnh-kiểm).
+
+![Trang Plan trong iDev: đang ở bước nào, việc gì cần bạn, bằng chứng mạnh tới đâu](docs/images/shot-plan.webp)
+
 ### For You: AI dọn plan, bạn duyệt
 
 Trang Plan mở ra ở tab **For You**, chỉ có những chỗ cần bạn. Danh sách đầy đủ nằm ở tab **All Items**.

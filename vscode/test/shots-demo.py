@@ -180,6 +180,11 @@ def ship(ref, cmd, said="Done."):
 ship("P1", "echo ok > src/checkout.js; echo t > test/checkout.test.js")
 ship("P2", "echo ok > src/webhook.js; echo t > test/webhook.test.js")
 ship("P3", "echo ok > src/receipt.js; echo t > test/receipt.test.js"); sh("echo 'ok // new layout' > src/receipt.js; git add .; git commit -qm layout")
+turns(["true", """CONDITION 1: FEW - one order paid by card and one by bank transfer
+AT 1: test/checkout.test.js:1
+BEYOND 1: a bank transfer that arrives after the order has expired
+CONDITION 2: ALL - every order of 1 to 4 events, each sent once, twice or three times
+AT 2: test/webhook.test.js:1"""]); idev("plan", "weigh", "agy")
 turns(["echo ok > src/refund.js; echo t > test/refund.test.js", "Done."]); t = idev("task", "claude", "--plan", R + "P8"); turns(["true", "MUST 1: PASS - src/refund.js:1\nVERDICT: PASS"]); idev("review", "agy", t)
 turns(["true", "The spec does not name a format.\nQUESTION: Should the report be a CSV file or a page in the admin area?"]); idev("task", "claude", "--plan", R + "P9")
 (root / "data.json").write_text(json.dumps(DATA, ensure_ascii=False))
