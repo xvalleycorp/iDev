@@ -242,7 +242,7 @@ const away = url => process.env.IDEV_TEST_OPENED ? require('fs').appendFileSync(
 
 // ---------------------------------------------------------------- đăng nhập
 
-const held = new Set(), SIGNIN = /^(claude\.com|claude\.ai|platform\.claude\.com|console\.anthropic\.com|accounts\.google\.com)$/
+const held = new Set(), SIGNIN = /^(claude\.com|claude\.ai|platform\.claude\.com|console\.anthropic\.com|accounts\.google\.com|auth\.openai\.com)$/
 
 // Agent trên máy từ xa vừa mở trang đăng nhập. Trang đó sẽ gọi về localhost, nên nối cổng trước rồi mới mở ở đây.
 async function signinPage(l, d) {

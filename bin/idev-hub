@@ -1283,6 +1283,14 @@ class Hub:
                 else:
                     who = re.search(r"[^\s<>]+@[^\s<>]+", p.stdout)
                     got[a] = {"in": p.returncode == 0, "who": who.group(0) if who else ""}
+            if shutil.which("codex"):
+                try:
+                    me = next(codex_says("account/read"), {}).get("result")
+                except (OSError, ValueError):
+                    me = None
+                if me is not None:  # không hỏi được thì đừng nói là chưa đăng nhập
+                    me = me.get("account") or {}
+                    got["codex"] = {"in": bool(me), "who": me.get("email") or {"apiKey": "API key"}.get(me.get("type"), "")}
             return got
         self.accounts = await asyncio.get_running_loop().run_in_executor(None, look)
         self.send({"ev": "accounts", "accounts": self.accounts})
@@ -1333,7 +1341,7 @@ class Hub:
                 pass
 
     async def logout(self, agent: str):
-        cmd = {"claude": ["claude", "auth", "logout"], "agy": ["agy", "logout"]}.get(agent)
+        cmd = {"claude": ["claude", "auth", "logout"], "agy": ["agy", "logout"], "codex": ["codex", "logout"]}.get(agent)
         if not cmd or not shutil.which(cmd[0]):
             raise Failed(f"{agent} is not installed on this host")
         if any(c.state != "idle" for c in self.chats.values() if c.r["agent"] == agent):
@@ -1350,8 +1358,8 @@ class Hub:
             raise Failed(f"Could not sign out of {agent}: {clip(err, 200)}")
 
     async def login(self, agent: str, w, switch: bool = False):
-        cmd = {"claude": ["claude", "auth", "login"], "agy": ["agy", "login"]}.get(agent)
-        if not cmd or not shutil.which(cmd[0]):
+        cmd = {"claude": ["claude", "auth", "login"], "agy": ["agy", "login"], "codex": [sys.executable, str(Path(__file__).resolve()), "codex-login"]}.get(agent)
+        if not cmd or not shutil.which("codex" if agent == "codex" else cmd[0]):
             raise Failed(f"{agent} is not installed on this host")
         if switch:
             await self.logout(agent)
@@ -1768,6 +1776,52 @@ def bridge():
     os._exit(0)  # hub vừa thay bản; thoát thẳng vì luồng kia còn đang chờ stdin
 
 
+def codex_says(method: str, params: dict | None = None, wait: float | None = 30):
+    """Hỏi `codex app-server`, cổng OpenAI làm cho các trình soạn thảo. Trả lời đầu tiên là của method, sau đó là các thông báo."""
+    p = subprocess.Popen(["codex", "app-server"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, cwd=HOME)
+    late = threading.Timer(wait, p.kill) if wait else None
+    try:
+        if late:
+            late.start()
+        for m in ({"id": 1, "method": "initialize", "params": {"clientInfo": {"name": "idev", "version": "1"}}}, {"method": "initialized"}, {"id": 2, "method": method, "params": params or {}}):
+            p.stdin.write(json.dumps(m) + "\n")
+        p.stdin.flush()
+        answered = False
+        for line in p.stdout:
+            d = json.loads(line)
+            if d.get("id") == 2 or answered and "method" in d:
+                answered = True
+                yield d
+    finally:
+        if late:
+            late.cancel()
+        p.kill()
+        p.communicate()
+
+
+def codex_login() -> int:
+    """`codex login` tự mở trình duyệt ngay trên máy này, không qua shim. Cổng app-server thì đưa địa chỉ trang, nên mở được ở máy chủ nhà đang ngồi.
+    Dòng cuối in ra là lý do hỏng; hub chờ tối đa 10 phút rồi dừng cả nhóm tiến trình."""
+    try:
+        for d in codex_says("account/login/start", {"type": "chatgpt"}, None):
+            if d.get("id") == 2:
+                if "error" in d:
+                    print(d["error"].get("message") or "Codex refused to start signing in")
+                    return 1
+                if tell(d["result"]["authUrl"]):
+                    print("iDev is no longer connected")
+                    return 1
+            elif d["method"] == "account/login/completed":
+                got = d.get("params") or {}
+                print(got.get("error") or "")
+                return 0 if got.get("success") else 1
+    except (OSError, ValueError, KeyError) as e:
+        print(f"Codex gave an answer iDev does not understand: {e}")
+        return 1
+    print("Codex stopped before the sign-in was finished")
+    return 1
+
+
 def tell(what: str) -> int:
     s = connect()
     if not s:
@@ -1806,5 +1860,7 @@ if __name__ == "__main__":
                 break
     elif what == "tell" and len(sys.argv) == 3:
         sys.exit(tell(sys.argv[2]))
+    elif what == "codex-login":
+        sys.exit(codex_login())
     else:
         sys.exit(__doc__)

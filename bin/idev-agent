@@ -2465,7 +2465,7 @@ def status(root: Path, host: str) -> dict:
     return {"ok": True, "chip": chip, "cores": os.cpu_count(), "load": round(os.getloadavg()[0], 1),
             "memGB": mem_gb, "memFree": mem_free,
             "swapUsedGB": swap_used_gb, "swapGB": swap_gb,
-            "book": (BASE / "projects.conf").read_text() if (BASE / "projects.conf").exists() else "", "diskFreeGB": disk.free >> 30, "agents": [a for a in AGENTS if shutil.which(a)], "projects": projects, "tasks": every(root)}
+            "book": (BASE / "projects.conf").read_text() if (BASE / "projects.conf").exists() else "", "diskFreeGB": disk.free >> 30, "agents": [a for a in (*AGENTS, "codex") if shutil.which(a)], "projects": projects, "tasks": every(root)}
 
 
 def shell(project: Path):

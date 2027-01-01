@@ -107,7 +107,7 @@ Or search for **iDev** in the Extensions view. On Windows the extension finds `i
 ## Your first ten minutes
 
 1. Click the **iDev** icon in the Activity Bar. **Hosts** should show every computer with a green mark.
-2. Under a host in **Hosts**, click the name of an agent to sign in. The provider's page opens in your browser, even when the agent is on another machine.
+2. Under a host in **Hosts**, click the name of an agent (Claude Code, Antigravity or Codex) to sign in. The provider's page opens in your browser, even when the agent is on another machine.
 3. In **Projects**, press **+** in the header to add a project: create one, clone from Git, attach a folder that is already on a host, or copy a folder from this computer.
 4. Press **+** next to the project (or `Ctrl+Alt+N`) and ask the agent something.
 5. Close the tab. Open the session again from the tree: the conversation is still there, and on another host the agent kept working.

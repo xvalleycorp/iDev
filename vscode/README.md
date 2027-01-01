@@ -46,7 +46,7 @@ Small sessions and a light start save a few percent each, not half. What the mod
 
 ### 4. iDev Overview Dashboard & AI Quotas
 - **AI Quotas in Hosts & Overview:** Monitor **Claude Code** (5-hour, weekly, model-specific pools + pace) and **Antigravity** (Gemini / Claude / GPT model pools) directly in VS Code without switching to external web pages.
-- **One-Click Account Switching:** Sign in, sign out, or switch Claude/Antigravity accounts on local and remote hosts with automatic OAuth localhost callback forwarding.
+- **One-Click Account Switching:** Sign in, sign out, or switch Claude, Antigravity and Codex accounts on local and remote hosts with automatic OAuth localhost callback forwarding.
 - **Command Center Dashboard (`iDev: Open Overview`):** Aggregates Host Health (Memory, Swap, CPU, GPU, Disk), AI Quotas, **Needs Your Decision** alerts, **AI Usage This Week** (7-day bar chart + top projects), Project Plan completion, and recent Tasks/Challenges.
 
 ### 5. Evidence-Based Plans, Specs & Built Specs

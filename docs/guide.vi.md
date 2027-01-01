@@ -107,7 +107,7 @@ Hoặc tìm **iDev** trong mục Extensions. Trên Windows, extension tự tìm 
 ## Mười phút đầu tiên
 
 1. Bấm biểu tượng **iDev** ở thanh bên trái. Bảng **Hosts** phải hiện đủ các máy với dấu xanh.
-2. Dưới tên máy trong **Hosts**, bấm tên agent để đăng nhập. Trang của nhà cung cấp mở trong trình duyệt của bạn, kể cả khi agent ở máy khác.
+2. Dưới tên máy trong **Hosts**, bấm tên agent (Claude Code, Antigravity hoặc Codex) để đăng nhập. Trang của nhà cung cấp mở trong trình duyệt của bạn, kể cả khi agent ở máy khác.
 3. Trong **Projects**, bấm **+** ở đầu bảng để thêm dự án: tạo mới, clone từ Git, gắn thư mục đã có trên máy, hoặc chép một thư mục từ máy này.
 4. Bấm **+** cạnh dự án (hoặc `Ctrl+Alt+N`) rồi giao cho agent một việc.
 5. Đóng tab đó, rồi mở lại phiên từ cây: cuộc trò chuyện vẫn còn, và nếu ở máy khác thì agent vẫn làm tiếp.
