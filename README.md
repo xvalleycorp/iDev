@@ -44,6 +44,20 @@ Small sessions and a light start save a few percent each, not half. What the mod
 
 ![What sessions of a project open with, in iDev](docs/images/shot-tokens.webp)
 
+## Is the evidence any good?
+
+A check that passes can still miss a mistake. iDev asks three more questions about the items in your plan:
+
+| | |
+|---|---|
+| **Before work starts:** what wrong result would still pass? | **Find Loopholes** has an AI look for wrong results that your condition or check would let through, and propose better words. You take, change or leave each one |
+| **After it passes:** would the check notice a mistake? | **Check Again** on one item plants up to 10 small flaws in a scratch copy of the code, one at a time, and lists those the check missed, with file and line. It uses no AI |
+| **How much did it really try?** | **Weigh the Evidence** has an AI read the tests and tell every case from many, and many from a few examples. Where the evidence is thin, it can propose a test that goes through every case inside a small limit |
+
+These are findings, not gates: they block nothing and change no item's state. The flaws are simple ones and the grades are one AI's reading, not a mathematical proof. Nothing extra to install. [How it works](docs/guide.md#check-the-check).
+
+![A plan in iDev: where you are, what needs you, and how strong the evidence is](docs/images/shot-plan.webp)
+
 ## Platforms
 
 | | Sit at it | Use it as a host |
