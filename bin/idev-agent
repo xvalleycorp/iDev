@@ -33,6 +33,7 @@ import idev_loophole as loop  # noqa: E402
 import idev_weigh as weights  # noqa: E402
 import idev_plan as plans  # noqa: E402
 import idev_extras as extras  # noqa: E402
+import idev_lend as lends  # noqa: E402
 import idev_plant as plant  # noqa: E402
 import idev_route as route  # noqa: E402
 import idev_sweep as sweeps  # noqa: E402
@@ -2328,6 +2329,8 @@ def every(root: Path, project: str = "") -> list[dict]:
     for f in (BASE / "tasks").glob(f"{project or '*'}/*/task.json"):
         try:
             t = load(f.parent)
+            if lends.lent(t.get("root"), BASE):  # máy khác đang giữ bản mới của task này
+                continue
             got.append({k: t.get(k) for k in ("id", "project", "root", "agent", "kind", "about", "title", "state", "error", "branch", "cwd", "write", "check", "check_rc", "started", "updated", "turns", "plan", "questions", "merged")})
         except (OSError, ValueError, KeyError):
             continue
@@ -2402,9 +2405,12 @@ def status(root: Path, host: str) -> dict:
         swap_used_gb = round(max(0, swap_tot - swap_free) / (1 << 30), 1)
     disk = shutil.disk_usage(HOME)
     projects, names = [], booked(host)
-    for p in [Path(x) for x in names] + [p for p in repos(root) if str(p) not in names]:
+    guests = lends.away((BASE / "projects.conf").read_text()) if (BASE / "projects.conf").exists() else {}
+    for p in [Path(x) for x in names] + [p for p in repos(root) if str(p) not in names and not lends.lent(p, BASE)]:
         branch = (git(p, "branch", "--show-current", check=False) or "(detached)") if (p / ".git").exists() else ""
         projects.append({"name": names.get(str(p)) or str(p.relative_to(root)), "path": str(p), "branch": branch, "booked": str(p) in names, "there": p.is_dir()})
+        if str(p) in names and names[str(p)] in guests:
+            projects[-1]["home"] = guests[names[str(p)]][0]  # chỉ làm nhờ ở đây, dự án thuộc máy kia
         if (p / ".git").is_file():  # worktree: một nhánh làm việc của repo khác, không phải dự án riêng
             home = Path(git(p, "rev-parse", "--path-format=absolute", "--git-common-dir", check=False) or "/")
             if home.name == ".git":
@@ -2486,6 +2492,7 @@ def book_group(f: Path, what: str, host: str, *a: str):
     lines = [l for l in text.splitlines() if not l.startswith("# rev: ")]
     rest = [l for l in lines if not GROUP.match(l)]
     at = {x[0]: x[1] for l in rest if not l.startswith("#") and len(x := l.split(None, 2)) == 3}
+    at.update({n: h for n, (h, _) in lends.away(text).items() if n in at})  # đang cho mượn thì vẫn ở nhóm của máy nhà
     groups: dict[tuple[str, str], list[str]] = {}
     for m in filter(None, map(GROUP.match, lines)):
         names = [p for p in m[3].split() if p in at]
@@ -2539,7 +2546,7 @@ def book_group(f: Path, what: str, host: str, *a: str):
 
 
 def book_edit(f: Path, what: str, name: str, arg: str = "", path: str = ""):
-    """add TÊN MÁY ĐƯỜNG_DẪN | drop TÊN | rename TÊN TÊN_MỚI. Mỗi lần sửa tăng số bản; máy nào lệch thì bản có số lớn hơn thắng."""
+    """add TÊN MÁY ĐƯỜNG_DẪN | drop TÊN | rename TÊN TÊN_MỚI | away TÊN MÁY ĐƯỜNG_DẪN (cho mượn) | home TÊN | cleaned TÊN. Mỗi lần sửa tăng số bản; máy nào lệch thì bản có số lớn hơn thắng."""
     text = f.read_text() if f.exists() else ""
     rows = {}
     lines = [l for l in text.splitlines() if not l.startswith("# rev: ")]
@@ -2551,6 +2558,13 @@ def book_edit(f: Path, what: str, name: str, arg: str = "", path: str = ""):
         for i, l in enumerate(lines):
             if m := GROUP.match(l):
                 lines[i] = f"# group{'@' + m[1] if m[1] else ''}: {m[2]} = {' '.join(change(m[3].split()))}".rstrip()
+    away = lends.away(text)
+    if name in away and what in ("drop", "rename", "away"):
+        die(f"{name} is working on {rows[name][1]} for now. Bring it back first: idev back {name}")
+    if what in ("drop", "rename") and re.search(rf"^# clean: {re.escape(name)} ", text, re.M):
+        die(f"{name} is home, but the other host is not cleaned up yet. Finish that first: idev back {name}")
+    if what == "add" and (arg, path) in away.values():
+        die("that folder belongs to a project that is working on another host for now")
     fresh = {"add": name, "rename": arg}.get(what)
     if fresh is not None:
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", fresh):
@@ -2571,6 +2585,19 @@ def book_edit(f: Path, what: str, name: str, arg: str = "", path: str = ""):
         i, h, p = rows[name]
         lines[i] = f"{arg:<13} {h}  {p}"
         groups(lambda g: [arg if p == name else p for p in g])
+    elif what == "away":
+        i, h, p = rows[name]
+        lines[i:i + 1] = [f"# away: {name} {h} {p}", f"{name:<13} {arg}  {path}"]
+    elif what == "home":
+        if name not in away:
+            die(f"{name} is not lent")
+        (h, p), i = away[name], rows[name][0]
+        lines[i] = f"{name:<13} {h}  {p}"
+        lines[lines.index(f"# away: {name} {h} {p}")] = f"# clean: {name} {rows[name][1]}"
+    elif what == "cleaned":
+        lines = [l for l in lines if not l.startswith(f"# clean: {name} ")]
+    else:
+        die(f"unknown change: {what}")
     put(f, "\n".join([f"# rev: {book_rev(text) + 1}", *lines]) + "\n")
 
 
@@ -2681,6 +2708,8 @@ def main():
         return print(json.dumps(every(project.parent, project.name), ensure_ascii=False))
     if not project.is_dir():
         die(f"no such folder: {project}")
+    if to := lends.lent(project, BASE):
+        die(f"this project is working on {to} for now, its newest files are there. From a computer that can reach both: idev back {project.name}")
     if a.cmd == "tasks":
         for t in every(project.parent, project.name):
             print(f"{t['id']}  {t['state']:8} {t['kind']:7} {t['title']}")

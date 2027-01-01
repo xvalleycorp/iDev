@@ -289,6 +289,18 @@ idev push -H TÊN_MÁY ~/đường/dẫn/dự-án
 
 Lệnh bỏ qua `.venv`, `node_modules`, `.build`, đối chiếu checksum và không xoá bản gốc. Chỉ xoá bản cũ sau khi đã build và test được ở máy mới. Repo có git worktree thì chuyển cả cụm lên cùng một máy; đường dẫn đổi thì chạy `git worktree repair` ở đó.
 
+## Tạm làm ở máy khác
+
+Máy đang giữ dự án quá tải mà máy khác lại rảnh? Bấm chuột phải vào dự án, chọn **Tạm làm ở máy khác…**, hoặc:
+
+```sh
+idev lend my-app m5      # từ giờ chạy trên m5, dự án vẫn thuộc máy cũ
+idev back my-app         # đưa về, đối chiếu checksum, rồi xoá bản chép trên m5
+idev back my-app --keep  # chỉ lưu tệp và lịch sử Git về nhà, vẫn làm tiếp trên m5
+```
+
+Tệp, lịch sử Git, session, task và bằng chứng đi theo, kể cả `.env`. `node_modules`, `.venv`, `.build` thì cài lại ở đó. Trong lúc cho mượn, bản ở nhà bị khoá với agent và phần mới chỉ có ở máy kia. Hãy đóng cửa sổ soạn thảo của dự án trước khi chuyển. Cùng một tệp bị sửa ở cả hai nơi thì iDev nêu tên và chưa chuyển gì. Cache của trình quản lý gói và phần mềm cài ngoài thư mục dự án không bị xoá khỏi máy kia.
+
 ## Góp mã và giấy phép
 
 Cách chạy bài thử: [CONTRIBUTING.md](CONTRIBUTING.md). Báo lỗ hổng bảo mật: [SECURITY.md](SECURITY.md). Giấy phép [MIT](LICENSE). iDev là dự án độc lập, không thuộc và không được bảo trợ bởi Anthropic, Google, OpenAI hay Microsoft.

@@ -2,6 +2,11 @@
 
 All notable changes to the **iDev** VS Code extension are documented in this file.
 
+## [Unreleased]
+
+### Added
+- **Work on another host for a while.** When a project's host is overloaded and another one is idle, right-click the project and choose **Work on Another Host for a While…**. It still belongs to its own host and stays there in the list, but agents, terminals and commands run on the other one, and open sessions continue there. **Bring Back** takes everything home, compares checksums and then deletes the copy on the other host. Also `idev lend PROJECT HOST` and `idev back PROJECT`. Hosts need `idev deploy` once.
+
 ## [0.13.0] - 2027-01-01
 
 ### Added

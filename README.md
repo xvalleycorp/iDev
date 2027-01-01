@@ -95,6 +95,7 @@ idev open my-app                          # VS Code here, code on its host
 idev run my-app -- make test              # heavy work on the host
 idev port my-app 3000                     # http://localhost:3000 here
 idev sh my-app                            # terminal that survives a lost connection
+idev lend my-app m5                       # let it work on another host for a while; idev back my-app
 
 idev ask my-app agy "Where is the port configured?"
 id=$(idev task my-app claude --check "npm test" "Goal … Done when …")

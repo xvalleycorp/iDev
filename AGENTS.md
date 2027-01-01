@@ -23,6 +23,7 @@ idev audit my-app                          # where a project is exposed or may l
 idev doctor                                # when something cannot be reached
 ```
 
+- A project can be lent: it belongs to one host but works on another for a while. `idev where NAME` gives the host to use now. Do not edit the copy that stays at home, its changes would clash later. If you work in a folder under `~/.idev/guest/`, commit as usual; that folder is deleted once the owner brings the project back.
 - Before a heavy build or test run, look at `idev usage`. If swap is `moving` at tens of MB/s, do not start more heavy work; tell the owner. High swap that is `not moving` is fine. Never stop processes to free memory yourself.
 - Change a project on the host that holds it. Do not copy source code to another computer to edit it, and do not edit remote files with `sed` through `idev run`: hand the work over with `idev task`.
 - An SSH session on macOS has no keychain, so `codesign`, `claude` and `agy` may say they are not signed in. `idev ask`, `idev task` and `idev sh` already handle this.
@@ -87,7 +88,7 @@ idev check my-app $id           # bring in the project's newest commits and run 
 
 ### Only when the owner asks
 
-`idev merge` (above all `--force`), `idev drill`, `idev risk` with text, `idev plan … sweep`, `built` and other decisions on plan items, `idev audit accept`, `idev models` or `idev extras` with a change, `git push`, opening a pull request, publishing, `idev push`, `idev project remove` or `detach`, deleting an unmerged branch or any copy of the code, changing a host's settings.
+`idev merge` (above all `--force`), `idev drill`, `idev risk` with text, `idev plan … sweep`, `built` and other decisions on plan items, `idev audit accept`, `idev models` or `idev extras` with a change, `git push`, opening a pull request, publishing, `idev push`, `idev lend`, `idev back`, `idev project remove` or `detach`, deleting an unmerged branch or any copy of the code, changing a host's settings.
 
 ## When stuck
 

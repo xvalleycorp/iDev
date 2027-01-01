@@ -427,6 +427,21 @@ Finding nothing does not mean a project is safe. The page lists what it did not 
 
 A Mac used as a host must have someone signed in; a locked screen is fine. It should not go to sleep.
 
+### Work on another host for a while
+
+Is a project's host overloaded, and another one idle? Right-click the project, choose **Work on Another Host for a While…** and pick one. The project still belongs to its own host and stays there in the list, marked **on m5 for now**. Agents, terminals, commands and ports run on the other host, and open sessions continue there.
+
+**Bring Back** takes home the files, Git history, sessions, tasks and evidence, compares them by checksum, and only then deletes the copy on the other host.
+
+- **What goes along**: everything in the folder, also files outside Git such as `.env`, except what can be installed or built again (`node_modules`, `.venv`, `.build` and the like). Install those again there. Claude Code sessions continue as they are; the other agents start with a summary.
+- **While it is away**, the copy at home is locked for agents, and new work is only on the other host. **Only Save Files** brings files and Git history home in between.
+- **Close editor windows on the project first.** iDev cannot stop an editor from saving into the copy that stays behind.
+- **Changed in both places?** iDev names the files and moves nothing. If you choose the ones from the other host, those at home are set aside in `~/.idev/lent`.
+- **The other host is gone?** Go on with the version at home, from when it was lent or last saved. iDev does not touch what is on the other host, and tells you where it is.
+- **Not removed there**: caches of package managers, and programs you or an agent installed outside the project folder.
+
+A running task or session has to finish or be stopped first. On the command line: `idev lend my-app m5` and `idev back my-app`.
+
 ## Command line
 
 `idev help` lists everything. Put `-H HOST` right after the command name to choose a host.
@@ -441,6 +456,8 @@ A Mac used as a host must have someone signed in; a locked screen is fine. It sh
 | `idev port my-app 3000` | Forward a port to `localhost` |
 | `idev app my-app build/App.app -- make app` | Build on a Mac host, run the app here (macOS) |
 | `idev push -H build-server ~/code/my-app` | Copy a project to a host, compare checksums, keep the original |
+| `idev lend my-app m5` | Let a project work on another host for a while. It still belongs to its own |
+| `idev back my-app` | Bring it home and delete the copy there. `--keep` only saves files and Git history at home, `--force` lets the other host win where both changed, `--abandon` goes on without a lost host |
 | `idev project new my-app` | Also `clone`, `attach`, `detach`, `rename`, `info`, `remove`, `group` |
 | `idev ask my-app agy "…"` | Ask an agent. It can only read |
 | `idev task`, `show`, `diff`, `review`, `reply`, `check`, `merge`, `drop` | Background tasks |

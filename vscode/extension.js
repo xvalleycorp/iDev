@@ -72,10 +72,18 @@ function refresh() {
   return busy = (async () => { do { again = false; await reread() } while (again) })().finally(() => { busy = null; schedule() })
 }
 
-// Nhóm dự án nằm trong danh bạ (dòng `# group:`), bản có số lớn nhất là mới nhất.
+// Danh bạ: bản có số lớn nhất là mới nhất.
+const newestBook = () => { const rev = b => +(/^# rev: (\d+)$/m.exec(b || '')?.[1] || 0); return hosts.map(h => h.info.book).sort((a, b) => rev(b) - rev(a))[0] || '' }
+const rows = book => new Map([...book.matchAll(/^([^#\s]\S*)\s+(\S+)\s+(\S.*)$/gm)].map(m => [m[1], { host: m[2], path: m[3].trim() }]))
+// Dự án đang làm nhờ ở máy khác: dòng `# away: TÊN MÁY_NHÀ ĐƯỜNG_DẪN`. Dòng `# clean: TÊN MÁY` là đã về nhưng máy kia còn sót bản chép.
+const readLent = book => { const at = rows(book); return [...book.matchAll(/^# away: (\S+) (\S+) (.+)$/gm)].filter(m => at.has(m[1])).map(m => ({ name: m[1], home: m[2], ...at.get(m[1]) })) }
+const leftovers = () => [...newestBook().matchAll(/^# clean: (\S+) (\S+)$/gm)].map(m => ({ name: m[1], guest: m[2] }))
+const place = p => p.home || p.host // máy mà dự án thuộc về; p.host là máy đang thật sự chạy
+
+// Nhóm nằm trong danh bạ (dòng `# group:`), thuộc máy nhà của dự án.
 function readGroups() {
-  const rev = b => +(/^# rev: (\d+)$/m.exec(b || '')?.[1] || 0), book = hosts.map(h => h.info.book).sort((a, b) => rev(b) - rev(a))[0] || ''
-  const at = new Map([...book.matchAll(/^([^#\s]\S*)\s+(\S+)\s+\S/gm)].map(m => [m[1], m[2]]))
+  const book = newestBook(), at = new Map([...rows(book)].map(([n, x]) => [n, x.host]))
+  for (const p of readLent(book)) at.set(p.name, p.home)
   return [...book.matchAll(/^# group(?:@(\S+))?: (.+?) =(.*)$/gm)].flatMap(m => {
     const names = m[3].split(' ').filter(n => at.has(n)) // dòng kiểu cũ không ghi máy: mỗi máy nhận phần của mình
     return (m[1] ? [m[1]] : [...new Set(names.map(n => at.get(n)))]).map(host => ({ host, name: m[2], names: names.filter(n => at.get(n) === host) }))
@@ -132,7 +140,10 @@ function node(label, o = {}) {
   return Object.assign(n, o)
 }
 const icon = (name, color) => new vscode.ThemeIcon(name, color && new vscode.ThemeColor(color))
-const warn = () => problem ? [node(problem, { iconPath: icon('warning', 'list.warningForeground') })] : []
+const warn = () => [
+  ...(problem ? [node(problem, { iconPath: icon('warning', 'list.warningForeground') })] : []),
+  ...leftovers().map(p => node(tr('{0} still holds a copy of {1}', p.guest, p.name), { id: 'left' + p.name, iconPath: icon('warning', 'list.warningForeground'), description: tr('click to delete it'), tooltip: tr('{0} is home and complete. Its temporary copy on {1} could not be deleted yet.', p.name, p.guest), command: { command: 'idev.cleanUpLent', title: '', arguments: [{ data: p }] } })),
+]
 
 const ago = t => { const m = Math.max(0, Date.now() / 1000 - t) / 60; return m < 1 ? tr('now') : m < 60 ? `${m | 0}m` : m < 1440 ? `${m / 60 | 0}h` : `${m / 1440 | 0}d` }
 
@@ -245,7 +256,7 @@ function needs(talks, jobs) {
   return got.length ? [node(tr('Needs You'), { id: 'needs', description: `${got.length}`, iconPath: icon('bell'), kids: got })] : []
 }
 
-const picked = (n, all) => (all?.length ? all : n ? [n] : []).filter(x => /^project (attached|loose)/.test(x.contextValue || '')).map(x => x.data)
+const picked = (n, all) => (all?.length ? all : n ? [n] : []).filter(x => /^project (attached|loose|lent)/.test(x.contextValue || '')).map(x => x.data)
 const inGroup = p => p.booked && groups.some(g => g.names.includes(p.name))
 
 // Needs You, Favorites, rồi từng máy: các nhóm chủ tự xếp trên máy đó, dự án chưa vào nhóm nào, và Others.
@@ -254,25 +265,29 @@ function trunk() {
   const talks = chat.chats(), jobs = tasks(), open = chat.ports()
   if (!hosts.length && !problem) return [node(tr('Connecting to your hosts…'), { iconPath: icon('loading~spin'), description: tr('Check Hosts'), command: { command: 'idev.doctor', title: '' } })]
   return [...warn(), ...needs(talks, jobs), ...favorites(), ...hosts.map(h => {
-    const mine = x => x.host === h.name, all = (h.info.projects || []).filter(p => p.there)
+    const mine = x => x.host === h.name, here = (h.info.projects || []).filter(p => p.there).map(p => ({ ...p, host: h.name }))
+    // Dự án cho mượn nằm ở máy nhà, dù đang chạy ở máy khác. Máy kia không nối được thì vẫn phải thấy nó.
+    const guest = p => p.home && p.home !== h.name && hosts.some(x => x.name === p.home), all = here.filter(p => !guest(p))
+    for (const p of readLent(newestBook()).filter(p => p.home === h.name)) all.push({ branch: '', booked: true, ...projects().find(q => q.host === p.host && q.path === p.path), ...p })
     // Dự án đã đổi tên hay chưa có trong danh bạ mà còn session thì vẫn phải thấy được.
-    for (const c of talks.filter(mine)) if (!all.some(p => p.path === c.path)) all.push({ name: c.project, path: c.path, branch: '', booked: false })
+    for (const c of talks.filter(mine)) if (![...here, ...all].some(p => p.host === c.host && p.path === c.path)) all.push({ name: c.project, path: c.path, host: h.name, branch: '', booked: false })
     // Worktree nằm dưới repo gốc của nó, trừ khi chủ đã thêm nó thành dự án riêng.
-    const nested = p => !p.booked && p.of && p.of !== p.path && all.some(q => q.path === p.of)
+    const nested = p => !p.booked && p.of && p.of !== p.path && all.some(q => q.host === p.host && q.path === p.of)
     const item = p => {
-      const d = { ...p, host: h.name }, id = h.name + p.path, count = (n, w) => n ? `${n} ${w}` : ''
-      const trees = all.filter(q => nested(q) && q.of === p.path), busy = q => talks.some(c => mine(c) && c.path === q.path && c.state !== 'idle') || jobs.some(t => mine(t) && t.root === q.path && t.state === 'running')
+      const mine = x => x.host === p.host, away = p.host !== h.name, off = away && !hosts.find(x => x.name === p.host)?.info.ok
+      const d = { ...p }, id = p.host + p.path, count = (n, w) => n ? `${n} ${w}` : ''
+      const trees = all.filter(q => nested(q) && mine(q) && q.of === p.path), busy = q => talks.some(c => mine(c) && c.path === q.path && c.state !== 'idle') || jobs.some(t => mine(t) && t.root === q.path && t.state === 'running')
       const kids = [
         ...(p.plan?.total ? [node(tr('Plan'), { id: 'plan' + id, data: d, contextValue: 'plan', iconPath: icon('checklist'), description: tr('{0} of {1} ticked', p.plan.done, p.plan.total), tooltip: tr('What is planned, and whether what is done still holds'), command: { command: 'idev.plan', title: '', arguments: [{ data: d }] } })] : []),
         ...sessionGroup(talks.filter(c => mine(c) && c.path === p.path), id, d, count), ...taskGroup(jobs.filter(t => mine(t) && t.root === p.path), id, d, count), ...portGroup(open.filter(x => mine(x) && x.path === p.path), id, d),
         ...(trees.length ? [node(tr('Worktrees'), { id: 'trees' + id, data: d, contextValue: 'trees', iconPath: icon('git-branch'), shut: !trees.some(busy), description: `${trees.length}`, tooltip: tr('Other branches of this repo, each checked out in its own folder'), kids: trees.map(item) })] : []),
       ]
       const live = busy(p) || trees.some(busy)
-      return node(p.name, { id: h.name + p.path, data: { ...p, host: h.name }, contextValue: p.booked ? 'project attached' : nested(p) ? 'project worktree' : 'project loose', iconPath: icon(live ? 'folder-active' : p.branch ? 'repo' : 'folder'), description: p.branch, tooltip: tr('{0}\non {1}', p.path, h.name), ...(kids.length ? { kids, shut: !live && !used(p) } : {}) })
+      return node(p.name, { id, data: d, contextValue: away ? 'project lent' : p.booked ? 'project attached' : nested(p) ? 'project worktree' : 'project loose', iconPath: off ? yellow : away ? icon('remote') : icon(live ? 'folder-active' : p.branch ? 'repo' : 'folder'), description: away ? [off ? tr('on {0}, unreachable', p.host) : tr('on {0} for now', p.host), p.branch].filter(Boolean).join(' · ') : p.branch, tooltip: away ? tr('Belongs to {0}. Agents, terminals and commands run on {1} until you bring it back.\n{2}', h.name, p.host, p.path) : tr('{0}\non {1}', p.path, h.name), ...(kids.length ? { kids, shut: !live && !used(p) } : {}) })
     }
-    const used = p => talks.some(c => mine(c) && c.path === p.path) || jobs.some(t => mine(t) && t.root === p.path)
+    const used = p => talks.some(c => c.host === p.host && c.path === p.path) || jobs.some(t => t.host === p.host && t.root === p.path)
     // Chưa Attach thì nằm ở Others, trừ khi agent còn đang làm ở đó.
-    const top = p => p.booked || talks.some(c => mine(c) && c.path === p.path && c.state !== 'idle'), rest = all.filter(p => !top(p) && !nested(p)), bare = !all.some(top)
+    const top = p => p.booked || talks.some(c => c.host === p.host && c.path === p.path && c.state !== 'idle'), rest = all.filter(p => !top(p) && !nested(p)), bare = !all.some(top)
     const l = chat.links.get(h.name)
     return node(h.name, {
       id: 'p' + h.name, data: { host: h.name }, contextValue: h.info.ok ? 'host' : '', iconPath: icon(h.self ? 'device-desktop' : 'server'), description: !h.info.ok ? h.self ? tr('not set up, run idev deploy') : tr('unreachable') : l && !l.up ? tr('connecting…') : h.self ? tr('this computer') : '', tooltip: l?.problem,
@@ -510,10 +525,10 @@ async function regroup(next, host, what, ...args) {
 const isGroup = (host, name) => g => g.host === host && g.name === name
 const without = names => groups.map(g => ({ ...g, names: g.names.filter(n => !names.includes(n)) }))
 const askGroup = (host, title, value = '') => vscode.window.showInputBox({ title, value, placeHolder: tr('Any name, for example a product or a client'), ignoreFocusOut: true, validateInput: x => !x.trim() || x.includes('=') || x.length > 60 ? tr('1 to 60 characters, without =') : x.trim() !== value && groups.some(isGroup(host, x.trim())) ? tr('{0} already has that group', host) : '' }).then(x => x?.trim())
-const stays = (p, host) => void vscode.window.showInformationMessage(tr('{0} is on {1}. Groups on {2} only hold its own projects, and dragging does not move files between hosts.', p.name, p.host, host))
+const stays = (p, host) => void vscode.window.showInformationMessage(tr('{0} is on {1}. Groups on {2} only hold its own projects, and dragging does not move files between hosts.', p.name, place(p), host))
 
 async function into(host, group, items, before) { // before: tên dự án đứng ngay sau chỗ thả
-  const away = items.find(p => p.host !== host); if (away) return stays(away, host)
+  const away = items.find(p => place(p) !== host); if (away) return stays(away, host)
   const names = []
   for (const p of items) {
     let name = p.name
@@ -529,12 +544,12 @@ async function into(host, group, items, before) { // before: tên dự án đứ
 const MIME = 'application/vnd.code.tree.idev.sessions'
 const drag = {
   dragMimeTypes: [MIME], dropMimeTypes: [MIME],
-  handleDrag(nodes, data) { const got = nodes.filter(n => /^(project (attached|loose)|group)/.test(n.contextValue || '')).map(n => n.data); if (got.length) data.set(MIME, new vscode.DataTransferItem(got)) },
+  handleDrag(nodes, data) { const got = nodes.filter(n => /^(project (attached|loose|lent)|group)/.test(n.contextValue || '')).map(n => n.data); if (got.length) data.set(MIME, new vscode.DataTransferItem(got)) },
   async handleDrop(target, data) {
     try {
-      const got = data.get(MIME)?.value, t = target?.data; if (!Array.isArray(got) || !t?.host) return
+      const got = data.get(MIME)?.value, to = target?.data; if (!Array.isArray(got) || !to?.host) return
       // Thả lên một dòng con (Plan, Sessions…) thì coi như thả lên dự án chứa nó.
-      const on = t.path || t.root ? projects().find(p => p.host === t.host && p.path === (t.path || t.root)) : null
+      const on = to.path || to.root ? projects().find(p => p.host === to.host && p.path === (to.path || to.root)) : null, t = { ...to, host: place(on || to) }
       const home = on && inGroup(on) ? groups.find(g => g.names.includes(on.name)).name : t.group || ''
       if (got[0].group) {
         const { host, group } = got[0]; if (host !== t.host) return stays({ name: group, host }, t.host)
@@ -543,7 +558,7 @@ const drag = {
         next.splice(i < 0 ? next.length : i, 0, mine)
         return await regroup(next, host, 'group-move', group, ...(home ? [home] : []))
       }
-      const items = got.filter(p => p.path), away = items.find(p => p.host !== t.host)
+      const items = got.filter(p => p.path), away = items.find(p => place(p) !== t.host)
       if (away) return stays(away, t.host)
       if (home) return await into(t.host, home, items, on?.name)
       const fresh = items.filter(p => !p.booked)
@@ -627,6 +642,20 @@ async function stake(t, i) { // true: xem tiếp được
   return !!text
 }
 
+// Chuyển dự án sang máy khác hay đưa về. Tab chat đang mở đi theo, kể cả khi lệnh báo lỗi sau lúc đã chuyển xong (chưa dọn được máy kia).
+async function move(p, title, args) {
+  const open = [...chat.tabs.values()].filter(t => t.host === p.host && t.c.path === p.path)
+  try {
+    const text = await wait(title, () => idev(args)), notes = text.split('\n').filter(l => l.startsWith('- '))
+    vscode.window.showInformationMessage(text.split('\n')[0], ...(notes.length ? [tr('Details')] : [])).then(x => x && page(`${p.name}.md`, text))
+  } catch (e) { out.appendLine(e.message); throw new Error(e.message.split(/^idev: /m).pop().trim()) } finally { // trước lời báo lỗi là các dòng tiến độ
+    await refresh()
+    const now = projects().find(q => q.booked && q.name === p.name)
+    if (now && now.host !== p.host) for (const t of open) { const id = t.c.id; t.panel.dispose(); if (await until(() => chat.chats().some(c => c.host === now.host && c.id === id))) chat.open(now.host, id) }
+  }
+}
+async function until(f, ms = 8000) { for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 200))) if (f()) return true; return false }
+
 const DO = {
   refresh,
   newSession: async n => {
@@ -680,12 +709,12 @@ const DO = {
   detach: async n => { await idev(['project', 'detach', n.data.name]); await refresh(); vscode.window.setStatusBarMessage(tr('Detached {0}. Its files are untouched; find it under Others.', n.data.name), 8000) },
   renameProject: async n => { const name = await askName(tr('Rename Project in iDev (the folder keeps its name)'), n.data.name); if (name && name !== n.data.name) { await idev(['project', 'rename', n.data.name, name]); await refresh() } },
   newGroup: async (n, all) => {
-    const items = picked(n, all), host = n?.data?.host || await pickHost(tr('New Group on Which Host?')); if (!host) return
+    const items = picked(n, all), host = (n?.data && place(n.data)) || await pickHost(tr('New Group on Which Host?')); if (!host) return
     const name = await askGroup(host, items.length ? tr('New Group with {0}', items.map(p => p.name).join(', ')) : tr('New Group on {0}', host)); if (!name) return
     return items.length ? into(host, name, items) : regroup([...groups, { host, name, names: [] }], host, 'group', name)
   },
   moveToGroup: async (n, all) => {
-    const items = picked(n, all), host = n.data.host
+    const items = picked(n, all), host = place(n.data)
     const x = await vscode.window.showQuickPick([...groups.filter(g => g.host === host).map(g => ({ label: g.name, description: `${g.names.length}`, g: g.name })), { label: tr('$(add) New Group…'), make: true }, ...(items.some(inGroup) ? [{ label: tr('$(close) No Group') }] : [])], { title: tr('Move {0} To', items.map(p => p.name).join(', ')) }); if (!x) return
     if (!x.g && !x.make) { const names = items.filter(inGroup).map(p => p.name); return regroup(without(names), host, 'ungroup', ...names) }
     const name = x.g || await askGroup(host, tr('New Group on {0}', host)); if (name) await into(host, name, items)
@@ -696,6 +725,38 @@ const DO = {
     const x = n || views['idev.sessions'].selection[0], k = x?.contextValue || ''
     return k === 'group' ? DO.renameGroup(x) : k === 'project attached' ? DO.renameProject(x) : k.startsWith('chat') ? DO.renameSession(x) : undefined
   },
+  lend: async n => {
+    const p = n.data, free = h => chat.links.get(h.name)?.load?.free ?? h.info.memFree, up = hosts.filter(h => h.info.ok && h.name !== p.host).sort((a, b) => b.info.memGB * free(b) - a.info.memGB * free(a))
+    if (!up.length) return void vscode.window.showInformationMessage(tr('There is no other host to work on right now. Add one, or check that it is awake.'))
+    const to = (await vscode.window.showQuickPick(up.map(h => ({ label: h.name, description: h.info.chip.replace('Apple ', ''), detail: tr('{0} GB memory, {1}% free. CPU {2}% busy. {3} GB disk free.', h.info.memGB, Math.round(free(h)), Math.round(h.info.load / h.info.cores * 100), h.info.diskFreeGB) })), { title: tr('Work on {0} Where, for a While?', p.name), placeHolder: tr('It still belongs to {0}', p.host), ignoreFocusOut: true }))?.label; if (!to) return
+    const go = tr('Work on {0}', to)
+    if (await vscode.window.showWarningMessage(tr('Let {0} work on {1} for a while?', p.name, to), { modal: true, detail: [
+      tr('Files, Git history, sessions and tasks are copied to {0}, also files outside Git such as .env. From then on everything runs there.', to),
+      tr('{0} keeps its copy, locked for agents, until you choose Bring Back. New work is only on {1} until then.', p.host, to),
+      tr('Packages such as node_modules are not copied. Install them again there.'), tr('Close editor windows on {0} first: what you save there would not go along.', p.name),
+    ].join('\n\n') }, go) !== go) return
+    await move(p, tr('Moving {0} to {1} for a while…', p.name, to), ['lend', p.name, to])
+  },
+  bringBack: async n => {
+    const p = n.data, home = tr('Bring Back to {0}', p.home), save = tr('Only Save Files on {0}', p.home)
+    await refresh()
+    if (!hosts.find(h => h.name === p.host)?.info.ok) {
+      const go = tr('Go On without It')
+      if (await vscode.window.showWarningMessage(tr('{0} cannot be reached', p.host), { modal: true, detail: tr('The newest work of {0} is there. Wake that host and try again. You can also go on with the version on {1}, from when it was lent or last saved. What is on {2} stays there, and you would have to bring it over yourself.', p.name, p.home, p.host) }, go) === go) await move(p, tr('Going back to {0}…', p.home), ['back', p.name, '--abandon'])
+      return
+    }
+    const x = await vscode.window.showInformationMessage(tr('Bring {0} back to {1}?', p.name, p.home), { modal: true, detail: [
+      tr('Everything done on {0} comes home and is compared by checksum. Then the copy there is deleted, along with its sessions.', p.host),
+      tr('Dev servers and terminals of this project on {0} are stopped.', p.host), tr('Or only save files and Git history at home now, and keep working on {0}.', p.host),
+    ].join('\n\n') }, home, save); if (!x) return
+    const args = ['back', p.name, ...(x === save ? ['--keep'] : [])], title = x === save ? tr('Saving {0} on {1}…', p.name, p.home) : tr('Bringing {0} back to {1}…', p.name, p.home)
+    try { await move(p, title, args) } catch (e) {
+      const clash = /changed both on[^]*/.exec(e.message); if (!clash) throw e
+      const mine = tr('Use the Ones from {0}', p.host)
+      if (await vscode.window.showWarningMessage(tr('{0} was changed in both places', p.name), { modal: true, detail: [clash[0].split('\n').filter(l => /^  /.test(l)).map(l => l.trim()).join('\n'), tr('Nothing was moved yet. If you use the ones from {0}, those from {1} are set aside there in ~/.idev/lent, not deleted.', p.host, p.home)].join('\n\n') }, mine) === mine) await move(p, title, [...args, '--force'])
+    }
+  },
+  cleanUpLent: async n => { await wait(tr('Cleaning up {0}…', n.data.guest), () => idev(['back', n.data.name])).finally(refresh); vscode.window.setStatusBarMessage(tr('{0} is clean again.', n.data.guest), 8000) },
   removeProject: async n => {
     const p = n.data, i = JSON.parse(await wait(tr('Checking {0}…', p.name), () => idev(['project', '-H', p.host, 'info', p.name])))
     if (i.running.length) throw new Error(tr('An agent is still working in {0}: {1}. Stop it first.', p.name, i.running[0]))

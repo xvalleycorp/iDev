@@ -18,6 +18,7 @@ import json
 import os
 import plistlib
 import pty
+import pwd
 import re
 import secrets
 import shutil
@@ -38,6 +39,9 @@ _files.exec_module(files)
 _from = SourceFileLoader("idev_usage", str(Path(__file__).resolve().with_name("idev-usage")))
 usage = module_from_spec(spec_from_loader("idev_usage", _from))
 _from.exec_module(usage)
+_lend = SourceFileLoader("idev_lend", str(Path(__file__).resolve().with_name("idev_lend.py")))
+lends = module_from_spec(spec_from_loader("idev_lend", _lend))
+_lend.exec_module(lends)
 
 HOME = Path.home()
 BASE = Path(os.environ.get("IDEV_HOME") or HOME / ".idev")
@@ -914,17 +918,60 @@ class Hub:
         self.left, self.dirty, self.last, self.book = time.time(), False, None, (0, {})
         self.accounts, self.asked, self.logins = {}, 0.0, {}
         self.load, self.beats, self.told = {}, [], (None, 0.0)
+        self.away = (0, {})
         try:  # màu chủ gắn cho dự án, nhóm, session, việc trên máy này: {"project:/đường/dẫn": "red"}
             self.colors = json.loads((BASE / "colors.json").read_text())
         except (OSError, ValueError):
             self.colors = {}
         for f in CHATS.glob("*.json"):
-            try:
-                r = json.loads(f.read_text())
-                ev = f.with_suffix(".events")
-                self.chats[r["id"]] = Chat(self, r, json.loads(ev.read_text()) if ev.exists() else [])
-            except (ValueError, KeyError, OSError) as e:
-                print(f"skipped {f.name}: {e}", file=sys.stderr, flush=True)
+            self.read(f)
+
+    def read(self, f: Path):
+        try:
+            r = json.loads(f.read_text())
+            ev = f.with_suffix(".events")
+            self.chats[r["id"]] = Chat(self, r, json.loads(ev.read_text()) if ev.exists() else [])
+        except (ValueError, KeyError, OSError) as e:
+            print(f"skipped {f.name}: {e}", file=sys.stderr, flush=True)
+
+    # -------- cho mượn: dự án tạm làm ở máy khác (idev_lend.py). Ở đây giữ bản cũ, nên không hiện và không nhận tin.
+
+    def lent(self, path: str) -> str:
+        try:
+            at = (BASE / "lent").stat().st_mtime_ns
+        except OSError:
+            return ""
+        if at != self.away[0]:
+            self.away = (at, {})
+        if path not in self.away[1]:
+            self.away[1][path] = lends.lent(path, BASE)
+        return self.away[1][path]
+
+    def shown(self) -> list[dict]:
+        return [c.brief() for c in self.chats.values() if not self.lent(c.r["path"])]
+
+    async def lend(self, act: str, root: str):
+        mine = [c for c in self.chats.values() if (c.r["path"] + "/").startswith(root + "/")]
+        self.away = (0, {})
+        if act == "seal":
+            if on := next((c for c in mine if c.state != "idle"), None):
+                raise Failed(f"session “{on.r['title']}” is running. Wait for it, or stop it first")
+            for c in mine:
+                async with c.lock:  # đang mở dở thì đợi mở xong rồi mới đóng
+                    pass
+                await c.close()
+                c.save(True)
+        elif act in ("forget", "load"):  # tệp của chúng vừa được thay, hoặc sắp bị xoá
+            for c in mine:
+                del self.chats[c.r["id"]]
+                self.by_session.pop((c.r["agent"], c.r["session"]), None)
+            if act == "load":
+                for f in lends.chats(Path(root)):
+                    self.read(f)
+        else:
+            raise Failed(f"unknown request {act}")
+        self.changed()
+        return True
 
     def send(self, msg: dict, chat: str | None = None):
         line = (json.dumps(msg, ensure_ascii=False) + "\n").encode()
@@ -943,7 +990,7 @@ class Hub:
 
     def flush(self):
         self.dirty = False
-        self.send({"ev": "chats", "chats": [c.brief() for c in self.chats.values()]})
+        self.send({"ev": "chats", "chats": self.shown()})
 
     def color(self, keys: list, color: str):
         if color and color not in COLORS or not all(isinstance(k, str) and len(k) < 2000 and re.match(r"(project|group|chat|task):.", k) for k in keys):
@@ -973,6 +1020,11 @@ class Hub:
         op = m.get("op")
         if op == "ping":  # iDev hỏi xem đường nối còn sống không
             return True
+        if op == "lend":
+            return await self.lend(str(m.get("act")), str(m.get("path")))
+        at = self.chats[m["chat"]].r["path"] if m.get("chat") in self.chats else str(m.get("path") or "")
+        if at and op not in ("shut", "cancel") and m.get("do") != "info" and (to := self.lent(at)):
+            raise Failed(f"this project is working on {to} for now, continue there")
         if op == "retire":
             if self.busy():
                 return {"busy": True}
@@ -1146,7 +1198,7 @@ class Hub:
     async def client(self, r, w):
         self.clients[w] = set()
         w.write((json.dumps({"ev": "hello", "version": VERSION}) + "\n").encode())
-        w.write((json.dumps({"ev": "chats", "chats": [c.brief() for c in self.chats.values()]}) + "\n" + json.dumps({"ev": "ports", "ports": self.ports}) + "\n" + json.dumps({"ev": "accounts", "accounts": self.accounts}) + "\n" + json.dumps({"ev": "colors", "colors": self.colors}) + "\n").encode())
+        w.write((json.dumps({"ev": "chats", "chats": self.shown()}) + "\n" + json.dumps({"ev": "ports", "ports": self.ports}) + "\n" + json.dumps({"ev": "accounts", "accounts": self.accounts}) + "\n" + json.dumps({"ev": "colors", "colors": self.colors}) + "\n").encode())
         if self.load:
             w.write((json.dumps({"ev": "load", **self.load}) + "\n").encode())
         if time.time() - self.asked > 600:
@@ -1640,7 +1692,7 @@ def launch() -> socket.socket:
     env = {"PATH": ":".join(PATHS), "HOME": str(HOME), "LANG": "en_US.UTF-8", **{k: v for k, v in os.environ.items() if k in ("IDEV_HOME", "IDEV_FAKE_ACP", "WSL_DISTRO_NAME", "WSL_INTEROP")}}
     if sys.platform == "darwin":
         plist, gui = BASE / "hub.plist", f"gui/{os.getuid()}"
-        label = LABEL if BASE == HOME / ".idev" else f"{LABEL}.{hashlib.sha256(str(BASE).encode()).hexdigest()[:6]}"
+        label = LABEL if BASE == Path(pwd.getpwuid(os.getuid()).pw_dir) / ".idev" else f"{LABEL}.{hashlib.sha256(str(BASE).encode()).hexdigest()[:6]}"
         plist.write_bytes(plistlib.dumps({"Label": label, "ProgramArguments": [sys.executable, str(Path(__file__).resolve()), "serve"], "RunAtLoad": True, "ProcessType": "Interactive",
                                           "EnvironmentVariables": env, "StandardOutPath": str(BASE / "hub.log"), "StandardErrorPath": str(BASE / "hub.log")}))
         subprocess.run(["launchctl", "bootout", f"{gui}/{label}"], capture_output=True)

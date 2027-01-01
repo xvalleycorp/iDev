@@ -46,6 +46,8 @@ python3 vscode/test/cost.py bin/idev-cost
 python3 vscode/test/extras.py bin/idev-agent
 python3 vscode/test/audit.py bin/idev-audit
 python3 vscode/test/usage.py bin/idev-usage
+python3 vscode/test/lend.py bin/idev
+node vscode/test/lent.js
 node vscode/test/link.js
 node vscode/test/suggest.js
 node vscode/test/audit-keep.js

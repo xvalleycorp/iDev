@@ -346,6 +346,23 @@
         "category": "iDev"
       },
       {
+        "command": "idev.lend",
+        "title": "%cmd.lend%",
+        "icon": "$(remote)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.bringBack",
+        "title": "%cmd.bringBack%",
+        "icon": "$(home)",
+        "category": "iDev"
+      },
+      {
+        "command": "idev.cleanUpLent",
+        "title": "%cmd.cleanUpLent%",
+        "category": "iDev"
+      },
+      {
         "command": "idev.renameProject",
         "title": "%cmd.renameProject%",
         "icon": "$(edit)",
@@ -783,6 +800,21 @@
           "group": "3@1"
         },
         {
+          "command": "idev.lend",
+          "when": "viewItem == 'project attached'",
+          "group": "2@8"
+        },
+        {
+          "command": "idev.bringBack",
+          "when": "viewItem == 'project lent'",
+          "group": "inline@0"
+        },
+        {
+          "command": "idev.bringBack",
+          "when": "viewItem == 'project lent'",
+          "group": "0@1"
+        },
+        {
           "command": "idev.renameProject",
           "when": "viewItem == 'project attached'",
           "group": "3@1"
@@ -794,7 +826,7 @@
         },
         {
           "command": "idev.removeProject",
-          "when": "viewItem =~ /^project/",
+          "when": "viewItem =~ /^project (attached|loose|worktree)/",
           "group": "3@3"
         },
         {
@@ -869,12 +901,12 @@
         },
         {
           "command": "idev.moveToGroup",
-          "when": "viewItem =~ /^project (attached|loose)/",
+          "when": "viewItem =~ /^project (attached|loose|lent)/",
           "group": "3@0"
         },
         {
           "command": "idev.newGroup",
-          "when": "viewItem =~ /^project (attached|loose)/",
+          "when": "viewItem =~ /^project (attached|loose|lent)/",
           "group": "3@0.5"
         },
         {
@@ -1011,6 +1043,18 @@
         },
         {
           "command": "idev.detach",
+          "when": "false"
+        },
+        {
+          "command": "idev.lend",
+          "when": "false"
+        },
+        {
+          "command": "idev.bringBack",
+          "when": "false"
+        },
+        {
+          "command": "idev.cleanUpLent",
           "when": "false"
         },
         {
