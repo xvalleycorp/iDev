@@ -2,7 +2,7 @@
 
 All notable changes to the **iDev** VS Code extension are documented in this file.
 
-## [Unreleased]
+## [0.13.0] - 2027-01-01
 
 ### Added
 - **What sessions open with**, on the Cost page of a project: the skills, plugins and MCP servers Claude Code loads into every session there, how much each takes and when it was last used. Turn off what is not used, for that project only. Nothing is uninstalled, and a skill that is off still starts when you type its name. In projects with many plugins and skills this saves a few percent. Also `idev extras PROJECT`. Hosts need `idev deploy` once.
