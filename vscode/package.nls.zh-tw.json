@@ -6,6 +6,7 @@
   "set.path": "idev 指令的路徑。留空則自動偵測（macOS Homebrew/本機、Linux ~/.idev/bin/idev，或 Windows 上的 WSL2）。",
   "set.wslDistro": "僅限 Windows：安裝 idev 的 WSL2 發行版名稱（例如 Ubuntu）。留空則使用預設的 WSL 發行版。",
   "set.suggestModel": "在 Claude Code 工作階段的第一則訊息之前，建議適合這項工作的模型。iDev 只在這台電腦上查看訊息中的幾個詞，不詢問 AI。當你隔一小時以上回到較長的工作階段時，建議新增工作階段。",
+  "set.compactSize": "Claude Code 對工作階段進行摘要的大小（token 數），適用於你的所有主機。200000 適合大多數工作，成本最低或接近最低。100000 到 150000：簡短且互不相關的任務。300000 到 400000：不能遺失細節的長時間工作。最大 1000000：需要同時用到大量檔案的任務，此時每一步的成本更高。上下文較小的模型會更早摘要。若只改某台主機或某個工作階段，請點擊聊天中的上下文圓環。",
   "set.refreshSeconds": "iDev 面板開啟或有任務執行時，兩次更新之間的秒數。",
   "set.forwardPorts": "將遠端主機上由代理程式或 iDev 終端機啟動的網頁伺服器，轉送到這台電腦上相同的 localhost 連接埠。",
   "view.sessions": "專案",

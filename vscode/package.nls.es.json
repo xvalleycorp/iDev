@@ -6,6 +6,7 @@
   "set.path": "Ruta al comando idev. Déjalo vacío para detectarlo automáticamente (Homebrew/local en macOS, ~/.idev/bin/idev en Linux o WSL2 en Windows).",
   "set.wslDistro": "Solo Windows: nombre de la distribución WSL2 donde está instalado idev (p. ej., Ubuntu). Déjalo vacío para usar la distribución predeterminada de WSL.",
   "set.suggestModel": "Antes del primer mensaje de una sesión de Claude Code, sugerir un modelo adecuado para el trabajo. iDev mira unas pocas palabras de tu mensaje en este equipo y no consulta a ninguna IA. Cuando vuelves a una sesión larga después de más de una hora, sugerir una nueva.",
+  "set.compactSize": "Tamaño en tokens al que Claude Code resume una sesión, para todos tus hosts. 200000 sirve para la mayoría de los trabajos y es lo más barato o casi. De 100000 a 150000: tareas cortas e independientes. De 300000 a 400000: trabajos largos en los que no deben perderse detalles. Hasta 1000000: una tarea que necesita muchísimos archivos a la vez; cada paso cuesta entonces más. Los modelos con un contexto menor resumen antes. Para cambiar un solo host o una sola sesión, haz clic en el anillo de contexto del chat.",
   "set.refreshSeconds": "Segundos entre actualizaciones mientras el panel de iDev está abierto o hay una tarea en ejecución.",
   "set.forwardPorts": "Reenviar los servidores web iniciados por agentes o terminales de iDev en un host remoto al mismo puerto localhost de este equipo.",
   "view.sessions": "Proyectos",

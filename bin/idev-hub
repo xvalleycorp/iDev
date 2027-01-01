@@ -1015,6 +1015,17 @@ class Hub:
         c = self.chats[r["id"]] = Chat(self, r)
         return c
 
+    def openings(self) -> dict:
+        return {x.r["id"]: x.opening() for x in self.chats.values()}
+
+    def resized(self, was: dict):
+        """Mức nén vừa đổi: phiên nào chịu ảnh hưởng thì mở lại ở lượt sau, không cắt lượt đang chạy."""
+        for x in self.chats.values():
+            if x.opening() != was[x.r["id"]]:
+                x.stale = x.live
+                x.tell(ev="usage", usage=x.gauge())
+                x.mark()
+
     async def do(self, m: dict, w) -> object:
         op = m.get("op")
         if op == "ping":  # iDev hỏi xem đường nối còn sống không
@@ -1077,6 +1088,11 @@ class Hub:
             return await self.check_quota()
         if op in ("usage", "release", "disk", "clean"):
             return await self.resources(op, [str(x) for x in m.get("items") or []])
+        if op == "compact-size":  # từ Settings của VS Code: chỉ cỡ của máy; bật hay tắt, phần trăm và mức riêng của từng phiên giữ nguyên
+            was, host = self.openings(), read_autocompact()
+            limit = write_autocompact(host["enabled"], host["threshold"], _clamp_limit(m.get("limit")))["limit"]
+            self.resized(was)
+            return limit
         if op == "project":
             return await asyncio.get_running_loop().run_in_executor(None, self.project, m)
         if op == "tree":  # cây tệp, chỉ đọc
@@ -1143,7 +1159,7 @@ class Hub:
         elif op == "autocompact":
             scope = str(m.get("scope") or "host")
             enabled = bool(m.get("enabled"))
-            was = {x.r["id"]: x.opening() for x in self.chats.values()}
+            was = self.openings()
             now = c.autocompact_config()
             threshold, limit = _clamp_threshold(m.get("threshold", now["threshold"])), _clamp_limit(m["limit"]) if m.get("limit") and "limit" in now else None
             if scope == "session":
@@ -1152,11 +1168,7 @@ class Hub:
                 c.r.pop("autocompact", None)
                 write_autocompact(enabled, threshold, limit)
             c.save()
-            for x in self.chats.values():
-                if x.opening() != was[x.r["id"]]:
-                    x.stale = x.live
-                    x.tell(ev="usage", usage=x.gauge())
-                    x.mark()
+            self.resized(was)
             c.mark()
             return c.context_stats()
         elif op == "continue":  # phiên mới, cùng agent và lựa chọn, mang theo lời dẫn; phiên cũ còn nguyên

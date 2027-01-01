@@ -255,9 +255,18 @@ In a chat, iDev may suggest a model before your first message. It does not sugge
 ### Keep sessions small
 
 - **Claude Code** reads the whole session again at every step, so a long session makes each step cost more. iDev sets a size, 200k tokens at first, and Claude Code sums the session up shortly before it, even in the middle of a turn. Smaller costs less, larger keeps more detail. The ring counts against this size. A size you choose for the host also goes into Claude Code's own settings there, so sessions in a terminal follow it. Until you choose one, iDev uses its size in its own sessions only.
-- **Antigravity and Codex** start at a percentage of the model's context.
+- **Antigravity and Codex** start at a percentage of the model's context. Click the ring to change it.
 - **Continue in New Session** opens a session with the same agent, model and mode. A short summary goes along with your first message: how the old session began, its last exchanges and the files it changed. iDev takes it from the history and asks no AI. The old session stays as it is.
 - When you come back to a Claude Code session of 100k tokens or more after over an hour, iDev suggests a new one, because Claude has to load everything again. Turn it off with `idev.suggestModel`.
+
+To change it on all your hosts, set `idev.compactSize` in Settings; for one host or one session, click the ring. On a host the last choice counts, and a session with a size of its own keeps it. A host that is off gets the new size when it is back.
+
+| Size | Suits |
+|---|---|
+| 100k to 150k | Short, separate jobs. Too small costs more again, because summing up costs too |
+| 200k | Most work. In a simulation on 485 of our sessions the cheapest, or close to it |
+| 300k to 400k | Long work where details must not get lost |
+| up to 1M | One job that needs very many files at once. Each step costs more |
 
 ### What sessions open with
 
@@ -479,6 +488,7 @@ A running task or session has to finish or be stopped first. On the command line
 | `idev.displayLanguage` | `auto` | Language of iDev itself: panels, pages and messages. `auto` follows VS Code; or choose `en`, `vi`, `zh-cn`, `zh-tw`, `ja`, `ko`, `th`, `id`, `es`, `pt-br`, `fr`, `de`. Changes at once. Command names in menus and the Settings page follow the display language of VS Code |
 | `idev.language` | `auto` | Language of what agents write for you: challenges, sweeps, reviews, reports, answers, cost and security analyses. `auto` follows each project's documents; or choose one of the languages above. Applies to new runs. Plans, specs, code and chats keep their own language. On the command line: `IDEV_LANGUAGE=vi idev …` |
 | `idev.suggestModel` | `true` | Suggest a model before the first message of a Claude Code session, and a new session when you come back to a long one after more than an hour |
+| `idev.compactSize` | `200000` | Size in tokens at which Claude Code sums a session up, 100000 to 1000000, for all your hosts. See [Keep sessions small](#keep-sessions-small) |
 | `idev.refreshSeconds` | `30` | Seconds between updates |
 | `idev.forwardPorts` | `true` | Bring web servers of other hosts to `localhost` |
 

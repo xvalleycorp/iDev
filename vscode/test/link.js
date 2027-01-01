@@ -3,8 +3,8 @@
 const Module = require('module'), { spawnSync } = require('child_process'), fs = require('fs'), path = require('path'), crypto = require('crypto')
 const off = () => ({ dispose() {} }), said = []
 const panel = () => { const p = { visible: true, active: true, reveal() {}, dispose() { p.gone?.() }, onDidDispose: f => { p.gone = f }, onDidChangeViewState: off, webview: { cspSource: '', asWebviewUri: u => u, postMessage: m => { said.push(m) }, onDidReceiveMessage: f => { p.type = f } } }; return p }
-let last, restore
-const vscode = { env: { language: 'en' }, Uri: { joinPath: (...a) => a.join('/') }, ViewColumn: {}, window: { createWebviewPanel: () => last = panel(), onDidChangeWindowState: off, registerWebviewPanelSerializer: (_, s) => { restore = s; return off() } }, workspace: { getConfiguration: () => ({ get: () => false }) } }
+let last, restore, retune, size; const kept = {}
+const vscode = { env: { language: 'en' }, Uri: { joinPath: (...a) => a.join('/') }, ViewColumn: {}, window: { createWebviewPanel: () => last = panel(), onDidChangeWindowState: off, registerWebviewPanelSerializer: (_, s) => { restore = s; return off() } }, workspace: { onDidChangeConfiguration: f => { retune = () => f({ affectsConfiguration: k => k === 'idev.compactSize' }); return off() }, getConfiguration: () => ({ get: () => false, inspect: () => ({ globalValue: size }) }) } }
 const load = Module._load; Module._load = (n, ...a) => n === 'vscode' ? vscode : load(n, ...a)
 const chat = require(process.env.IDEV_TEST_CHAT || '../chat.js'), nap = ms => new Promise(r => setTimeout(r, ms))
 const until = async (f, ms = 15000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await f()) return true; await nap(50) } return false }
@@ -30,7 +30,7 @@ const alive = () => fs.readFileSync(pids, 'utf8').trim().split('\n').filter(p =>
 
 ;(async () => {
   const saved = []; let scans = 0; const seen = ev => said.filter(m => m.ev === ev)
-  chat.activate({ subscriptions: [], extensionUri: '', globalState: { get: (k, d) => d, update: async (k, v) => { if (k.startsWith('chosen:')) saved.push(v) } } }, { out: { appendLine() {} }, program: () => fake, changed() {}, rescan: async () => { scans++ } })
+  chat.activate({ subscriptions: [], extensionUri: '', globalState: { get: (k, d) => k === 'compactSize' ? kept[k] || d : d, update: async (k, v) => { kept[k] = v; if (k.startsWith('chosen:')) saved.push(v) } } }, { out: { appendLine() {} }, program: () => fake, changed() {}, rescan: async () => { scans++ } })
   const host = [{ name: 'm1', info: { ok: true } }], down = [{ name: 'm1', info: { ok: false } }], l = () => chat.links.get('m1')
   try {
     // Hỏng một lần, rồi quét lại và bấm vào cửa sổ trong lúc đang nối lại: vẫn chỉ một kết nối.
@@ -55,6 +55,14 @@ const alive = () => fs.readFileSync(pids, 'utf8').trim().split('\n').filter(p =>
     const old = last; await last.type({ do: 'continue', text: 'next idea' }); const next = last; await next.type({ do: 'ready' }); await until(() => seen('full').at(-1)?.draft)
     check('a new session opens in its own tab, with the text being written', next !== old && seen('full').at(-1).draft === 'next idea' && seen('full').at(-1).id !== c.id, JSON.stringify(seen('full').at(-1)).slice(0, 300))
     const n = seen('full').length; await next.type({ do: 'ready' }); await until(() => seen('full').length > n); check('and the text comes only once', !seen('full').at(-1).draft); next.gone?.(); last = old
+
+    // Cỡ phiên trong Settings: chưa đặt thì không đụng, đặt thì tới máy, chọn sau bằng vòng tròn thì không bị đè khi nối lại.
+    const limit = async () => (await full()).autocompact.host.limit, ring = v => l().ask('autocompact', { chat: c.id, enabled: true, threshold: 85, limit: v, scope: 'host' }), rejoin = async () => { l().again(); await until(() => l().up); await nap(300) }
+    await ring(400000); await rejoin(); check('a size not set in Settings leaves the host alone', await limit() === 400000, await limit())
+    size = 250000; retune(); check('a size set in Settings reaches the host', await until(async () => await limit() === 250000, 4000), await limit())
+    await ring(300000); await rejoin(); check('a later choice with the ring survives a reconnect', await limit() === 300000, await limit())
+    l().up = false; size = 350000; retune(); await nap(1300); await rejoin(); check('a host that was away gets the size when it is back', await limit() === 350000, await limit())
+    size = undefined; retune(); check('resetting the setting goes back to 200k', await until(async () => await limit() === 200000, 4000), await limit())
 
     // Ngủ dậy: kết nối còn đó nhưng câm.
     set('mute'); l().again(); await until(() => l().up); fs.writeFileSync(path.join(tmp, 'mute'), ''); await nap(300); said.length = 0

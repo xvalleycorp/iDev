@@ -270,7 +270,7 @@ function paintContext(d) {
 
   const chip = (label, on, go) => { const b = button(label, `ctx-chip${on ? ' on' : ''}`, go); b.setAttribute('aria-pressed', String(on)); return b }
   const presets = el('div', 'ctx-presets', ...ac.limit
-    ? [150e3, 200e3, 300e3, 400e3, 1e6].map(v => chip(fmtTok(v), ac.limit === v, () => saveAc(true, ac.threshold, ac.scope, v)))
+    ? [...new Set([150e3, 200e3, 300e3, 400e3, 1e6, ac.limit])].sort((a, b) => a - b).map(v => chip(fmtTok(v), ac.limit === v, () => saveAc(true, ac.threshold, ac.scope, v)))
     : [75, 80, 85, 90].map(v => chip(`${v}%`, ac.threshold === v, () => saveAc(true, v, ac.scope))))
 
   const scopeBar = el('div', 'ctx-scope',

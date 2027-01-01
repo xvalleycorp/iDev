@@ -89,6 +89,7 @@ class Link {
       clearTimeout(this.slow); this.up = true; this.wait = 2; this.problem = ''
       for (const t of tabs.values()) if (t.host === this.host) t.load()
       up(this.host)
+      resize(this)
       changed()
     } else if (d.ev === 'chats') { this.chats = d.chats; this.tell(); remember(this); changed() }
     else if (d.ev === 'colors') { this.colors = d.colors; const all = ctx.globalState.get('colors', {}); if (JSON.stringify(all[this.host]) !== JSON.stringify(d.colors)) ctx.globalState.update('colors', { ...all, [this.host]: d.colors }); changed() }
@@ -137,6 +138,19 @@ function heavy(l) {
 }
 
 const conf = k => vscode.workspace.getConfiguration('idev').get(k)
+
+// Cỡ phiên Claude Code trong Settings thành mức của mọi máy, mỗi lần đổi gửi cho từng máy đúng một lần; máy đang tắt thì nhận khi nối lại.
+// Nhờ vậy mức chọn sau bằng vòng tròn trên một máy không bị đè ở lần nối kế tiếp. Chưa đặt trong Settings thì không đụng tới máy nào.
+const COMPACT = 200000
+async function resize(l, loud) {
+  const own = vscode.workspace.getConfiguration('idev').inspect?.('compactSize')?.globalValue, sent = () => ctx.globalState.get('compactSize', {})
+  const limit = Number.isFinite(own) ? own : l.host in sent() ? COMPACT : 0
+  if (!limit || !l.up || sent()[l.host] === limit) return
+  try { await l.ask('compact-size', { limit }); await ctx.globalState.update('compactSize', { ...sent(), [l.host]: limit }) } catch (e) {
+    out.appendLine(`${l.host}: compactSize: ${e.message}`)
+    if (loud && !e.offline) vscode.window.showWarningMessage('iDev: ' + (/no such session/.test(e.message) ? tr('{0} runs an older iDev. Run idev deploy once.', l.host) : `${l.host}: ${e.message}`))
+  }
+}
 const link = host => { const l = links.get(host); if (!l) throw Object.assign(new Error(tr('{0} is not connected', host)), { offline: true }); return l }
 
 function sync(hosts) {
@@ -408,10 +422,11 @@ async function earlier(p, agent) {
 
 function activate(context, o) {
   ctx = context; out = o.out; program = o.program; invokeSpec = o.invokeSpec || invokeSpec; changed = o.changed; rescan = o.rescan || rescan; up = o.up || up; pages = o.pages || pages
-  let tick = Date.now()
+  let tick = Date.now(), typing
   const beat = setInterval(() => { const slept = Date.now() - tick > 45e3; tick = Date.now(); for (const l of links.values()) if (slept) l.hurry(); else if (Date.now() - l.heard > 30e3) l.prove() }, 15e3) // hub nói ít nhất 20 giây một lần
   ctx.subscriptions.push(
-    { dispose: () => { clearInterval(beat); for (const l of links.values()) l.stop(); for (const p of forwards.values()) p.kill?.() } },
+    { dispose: () => { clearInterval(beat); clearTimeout(typing); for (const l of links.values()) l.stop(); for (const p of forwards.values()) p.kill?.() } },
+    vscode.workspace.onDidChangeConfiguration(e => { if (e.affectsConfiguration('idev.compactSize')) { clearTimeout(typing); typing = setTimeout(() => { for (const l of links.values()) resize(l, true) }, 1000) } }), // chờ gõ xong số
     vscode.window.onDidChangeWindowState(s => { if (s.focused) for (const l of links.values()) l.hurry() }),
     vscode.window.registerWebviewPanelSerializer('idev.chat', { deserializeWebviewPanel: async (p, s) => { if (s?.host && s?.id) new Tab(s.host, s.id, p, true); else p.dispose() } }))
 }

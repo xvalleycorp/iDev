@@ -87,6 +87,17 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
     l.ask("autocompact", chat=e, enabled=True, threshold=85, limit=5, scope="host")
     check("a size Claude Code would refuse is corrected", see(e)["autocompact"]["limit"] == 100000)
 
+    l.ask("autocompact", chat=e, enabled=False, threshold=70, scope="host")
+    check("the size from Settings needs no session", l.ask("compact-size", limit=250000).get("ok") == 250000)
+    check("it changes the host's size only, not on or off nor the percentage", [see(e)["autocompact"][k] for k in ("limit", "enabled", "threshold")] == [250000, False, 70], see(e)["autocompact"])
+    check("and not a session with a size of its own", see(c)["autocompact"]["limit"] == 300000)
+    l.ask("autocompact", chat=e, enabled=True, threshold=85, limit=150000, scope="host")
+    say(e, "long 4b")
+    l.ask("compact-size", limit=250000)
+    say(e, "long 4c")
+    check("an open session follows on its next turn", window(sent("claude", "session/resume")[-1]) == {"extraArgs": {"autocompact": "250000"}}, sent("claude", "session/resume")[-1])
+    check("too small is corrected there too", l.ask("compact-size", limit=5).get("ok") == 100000)
+
     a = new("agy")
     got = see(a)
     check("Antigravity keeps the percentage", "limit" not in got["autocompact"] and got["autocompact"]["threshold"] == 85, got["autocompact"])

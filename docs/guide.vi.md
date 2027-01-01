@@ -255,9 +255,18 @@ Trong khung chat, iDev có thể gợi ý model trước tin đầu tiên. Sau �
 ### Giữ phiên gọn
 
 - **Claude Code** đọc lại cả phiên ở mỗi bước, nên phiên càng dài thì mỗi bước càng tốn. iDev đặt sẵn một cỡ, ban đầu là 200k token, và Claude Code tự tóm tắt phiên khi gần tới cỡ đó, kể cả giữa lượt. Nhỏ thì đỡ tốn, lớn thì giữ được nhiều chi tiết hơn. Vòng tròn tính theo cỡ này. Cỡ bạn chọn cho cả máy cũng được ghi vào cấu hình của Claude Code trên máy đó, nên phiên trong terminal cũng theo. Khi bạn chưa chọn, iDev chỉ áp cỡ của nó cho phiên mở trong iDev.
-- **Antigravity và Codex** nén theo phần trăm context của model.
+- **Antigravity và Codex** bắt đầu nén ở một tỉ lệ phần trăm context của model. Bấm vòng tròn để đổi.
 - **Continue in New Session** mở một phiên cùng agent, model và chế độ. Một bản tóm tắt ngắn đi kèm tin đầu tiên của bạn: phiên cũ bắt đầu từ việc gì, vài lượt trao đổi cuối và các tệp đã sửa. iDev lấy từ lịch sử, không hỏi AI. Phiên cũ giữ nguyên.
 - Khi bạn quay lại một phiên Claude Code từ 100k token trở lên sau hơn một giờ, iDev gợi ý mở phiên mới, vì Claude phải nạp lại tất cả. Tắt bằng `idev.suggestModel`.
+
+Muốn đổi cho mọi máy, đặt `idev.compactSize` trong Settings; cho một máy hoặc một phiên thì bấm vòng tròn. Trên mỗi máy, lựa chọn sau cùng có hiệu lực, còn phiên đã có cỡ riêng thì giữ cỡ đó. Máy đang tắt sẽ nhận cỡ mới khi bật lại.
+
+| Cỡ | Hợp với |
+|---|---|
+| 100k đến 150k | Việc ngắn, tách rời nhau. Nhỏ quá lại tốn hơn, vì tóm tắt cũng tốn |
+| 200k | Phần lớn công việc. Khi mô phỏng trên 485 phiên của chúng tôi, cỡ này rẻ nhất hoặc gần rẻ nhất |
+| 300k đến 400k | Việc dài, không được mất chi tiết |
+| tới 1M | Một việc cần rất nhiều tệp cùng lúc. Mỗi bước tốn hơn |
 
 ### Phiên mới nạp sẵn những gì
 
@@ -462,6 +471,7 @@ Máy Mac dùng làm host phải có người đăng nhập sẵn, khoá màn hì
 | `idev.displayLanguage` | `auto` | Ngôn ngữ của chính iDev: bảng, trang và thông báo. `auto` theo VS Code; hoặc chọn `en`, `vi`, `zh-cn`, `zh-tw`, `ja`, `ko`, `th`, `id`, `es`, `pt-br`, `fr`, `de`. Có tác dụng ngay. Tên lệnh trong menu và trang Settings theo ngôn ngữ hiển thị của VS Code |
 | `idev.language` | `auto` | Ngôn ngữ của những gì AI viết cho bạn đọc: Challenge, Sweep, Review, báo cáo, câu trả lời, phân tích chi phí và bảo mật. `auto` theo tài liệu của từng dự án; hoặc chọn một trong các ngôn ngữ ở trên. Có tác dụng từ lần chạy sau. Plan, spec, mã nguồn và chat giữ ngôn ngữ của chúng. Trên dòng lệnh: `IDEV_LANGUAGE=vi idev …` |
 | `idev.suggestModel` | `true` | Gợi ý model trước tin đầu tiên của phiên Claude Code, và gợi ý phiên mới khi quay lại một phiên dài sau hơn một giờ |
+| `idev.compactSize` | `200000` | Cỡ phiên, tính bằng token, mà tới đó Claude Code tự tóm tắt, từ 100000 đến 1000000, cho mọi máy của bạn. Xem [Giữ phiên gọn](#giữ-phiên-gọn) |
 | `idev.refreshSeconds` | `30` | Số giây giữa hai lần cập nhật |
 | `idev.forwardPorts` | `true` | Đưa web server ở máy khác về `localhost` |
 
